@@ -582,6 +582,12 @@ end)
 
 test("small screen, arrows, hide key", { screen = 330 }, function(W, ui)
     ok("shrinks", ui.scale.Scale < .85 and ui.main.Size.Y.Offset * ui.scale.Scale <= 330, `{ui.scale.Scale} {ui.main.Size}`)
+    for name, t in ui.tabs do
+        W.press(t)
+        local bottom = ui.main.Position.Y.Offset + ui.main.Size.Y.Offset * ui.scale.Scale
+        ok("fits: " .. name, bottom <= 330 and ui.main.Position.Y.Offset >= 4, bottom)
+    end
+    W.press(ui.tabs.ID)
     ok("on screen", ui.main.Position.Y.Offset + ui.main.Size.Y.Offset * ui.scale.Scale <= 330)
     ok("arrows need a preview", W.press(ui.left):find("Import something"))
     W.import(1)

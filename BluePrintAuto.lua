@@ -73,7 +73,7 @@ for _, p in { root, workspace } do
 end
 
 local gui = new("ScreenGui", { Name = "BluePrintGui", ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, root)
-local main = round(new("Frame", { Size = UDim2.fromOffset(WIDTH, 315), Position = UDim2.fromOffset(12, 60), BackgroundColor3 = BG, BorderSizePixel = 0, Active = true }, gui), 8)
+local main = round(new("Frame", { Size = UDim2.fromOffset(WIDTH, 315), Position = UDim2.fromOffset(12, 40), BackgroundColor3 = BG, BorderSizePixel = 0, Active = true }, gui), 8)
 local title = round(new("TextLabel", { Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = PANEL, BorderSizePixel = 0, Text = "   Blue Print | MuZo", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = TEXT, Font = Enum.Font.GothamBold, TextSize = 12, Active = true }, main), 8)
 local closeB = round(new("TextButton", { Size = UDim2.fromOffset(20, 20), Position = UDim2.new(1, -23, 0, 3), BackgroundColor3 = BAD, BorderSizePixel = 0, Text = "X", TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 11 }, title), 5)
 
@@ -82,15 +82,18 @@ local miniB = round(new("TextButton", { Size = UDim2.fromOffset(20, 20), Positio
 local body = new("Frame", { Size = UDim2.new(1, -16, 1, -34), Position = UDim2.fromOffset(8, 30), BackgroundTransparency = 1 }, main)
 local bodyList = new("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, body)
 local small, scale = false, new("UIScale", {}, main)
--- the menu is as tall as its content, and shrinks when the screen is too small for that (phones)
+-- the menu is as tall as its content, shrinks when the screen is too small for that (phones) and stays on the screen
 local function fit()
-    local tall = math.ceil(bodyList.AbsoluteContentSize.Y / scale.Scale - 0.5) + 38 -- the measured size already has the scale in it
+    local tall = 34
+    for _, o in body:GetChildren() do
+        if o:IsA("GuiObject") and o.Visible then tall += o.Size.Y.Offset + 4 end
+    end
     main.Size = UDim2.fromOffset(WIDTH, small and 26 or tall)
     local screen = gui.AbsoluteSize.Y
-    local want = math.clamp((screen - 12) / tall, 0.5, 1)
-    -- tiny differences are only rounding, following those could go on forever
-    if screen > 100 and not small and math.abs(want - scale.Scale) > 0.01 then scale.Scale = want end
-    return screen, tall * scale.Scale
+    if screen < 100 then return end -- not known yet
+    if not small then scale.Scale = math.clamp((screen - 12) / tall, 0.5, 1) end
+    local at, height = main.Position, (small and 26 or tall) * scale.Scale
+    if at.Y.Offset + height > screen - 4 then main.Position = UDim2.new(at.X.Scale, at.X.Offset, 0, math.max(4, screen - 4 - height)) end
 end
 miniB.Activated:Connect(function()
     small = not small
@@ -275,10 +278,6 @@ local function setTab(name)
     fit()
 end
 setTab("ID")
-do -- start in the middle of the left side
-    local screen, tall = fit()
-    if screen > 100 then main.Position = UDim2.fromOffset(12, math.max(6, (screen - tall) / 2)) end
-end
 
 local drag, d0, p0
 title.InputBegan:Connect(function(i)
