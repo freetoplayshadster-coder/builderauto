@@ -25,6 +25,7 @@ You need the Build, Shape and Paint tools. Delete is needed for Undo and for fix
 | Detail | Fewer colors means fewer blocks and a faster build. Full = exact colors |
 | BG | Remove cuts out a plain background |
 | Thick | Pictures and text 1, 2, 4 or 8 studs thick |
+| Board | A colored board behind text |
 | Style | Changes the colors: Vivid, Bright, Dark, Gray, Sepia, Invert |
 | Left, Right, Away, Near, Up, Down, Rotate | Move the preview one stud, or turn it |
 | Undo | Deletes your last build. Only touches blocks this script placed |
@@ -32,7 +33,13 @@ You need the Build, Shape and Paint tools. Delete is needed for Undo and for fix
 
 **Saves**: "Save everything I built" writes all your blocks on this server to a file. Click its name later to place it in front of you, or **Spot** to put it exactly where it stood. Your executor must be able to save files.
 
+The build you started last is always in the list as **Last build**. If you get kicked or the game crashes, run the script again, go to Saves and press Spot next to it, then Auto Build: it continues with what is missing.
+
+**Delete everything I built** removes all your blocks on this server, also the ones you placed by hand. It asks first.
+
 **Pictures**: when Roblox doesn't let scripts read a decal, its public preview picture is used instead. Links to JPG, WebP or GIF pictures are converted by the free website wsrv.nl, so that site sees the link you typed. PNG links are read directly.
+
+The first build on a game can take a few extra seconds, because the script measures how fast the game lets you use each tool. It remembers that for a day.
 
 After every build a speed report is copied to your clipboard and printed in the F9 console. If a build is slow, that report shows why.
 

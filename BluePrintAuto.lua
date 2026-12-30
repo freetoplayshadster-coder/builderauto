@@ -182,6 +182,7 @@ local saveBox = round(new("TextBox", {
 }, body), 6)
 local saveB = btn("Save everything I built", Color3.fromRGB(60, 160, 100), body)
 local saveList = scroller(96)
+local wipeB = btn("Delete everything I built", BAD, body)
 new("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingLeft = UDim.new(0, 2), PaddingBottom = UDim.new(0, 4) }, saveList)
 new("UIListLayout", { Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder }, saveList)
 local refreshB = btn("Refresh my decals", PANEL, body)
@@ -202,7 +203,7 @@ local sizeBox = round(new("TextBox", {
 }, r), 6)
 local _, dirB, speedB = buttons({ "Direction: Flat", "Speed: Normal" }, 10)
 local lookRow, detailB, bgB = buttons({ "Detail: High", "BG: Keep" }, 10)
-local thickRow, thickB, styleB = buttons({ "Thick: 1", "Style: Normal" }, 10)
+local thickRow, thickB, styleB, boardB = buttons({ "Thick: 1", "Style: Normal", "Board: None" }, 10)
 local importB = btn("1. Import (preview)", Color3.fromRGB(60, 160, 100), body)
 r = row()
 local buildRow = r
@@ -238,12 +239,12 @@ local function setTab(name)
     local id, text, shapes, decals, saves = name == "ID", name == "Text", name == "Shapes", name == "Decals", name == "Saves"
     for o, visible in {
         [idBox] = id, [textBox] = text, [colorRow] = text or shapes, [shapeList] = shapes,
-        [refreshB] = decals, [list] = decals, [saveBox] = saves, [saveB] = saves, [saveList] = saves,
-        [sizeRow] = id or text or shapes, [sizeBox] = id or shapes, [dirB] = id or text, [lookRow] = id, [thickRow] = id or text, [styleB] = id,
+        [refreshB] = decals, [list] = decals, [saveBox] = saves, [saveB] = saves, [saveList] = saves, [wipeB] = saves,
+        [sizeRow] = id or text or shapes, [sizeBox] = id or shapes, [dirB] = id or text, [lookRow] = id, [thickRow] = id or text, [styleB] = id, [boardB] = text,
         [importB] = id or text, [dirB.Parent] = not decals, [buildRow] = not decals, [moveRow] = not decals, [nudgeRow] = not decals, [slideRow] = not decals,
     } do o.Visible = visible end
-    for a, b in { [dirB] = speedB, [speedB] = dirB, [thickB] = styleB } do -- alone in its row: use the whole row
-        a.Size = b.Visible and UDim2.new(0.5, -3, 1, 0) or UDim2.fromScale(1, 1)
+    for a, b in { [dirB] = speedB, [speedB] = dirB, [thickB] = false, [styleB] = false, [boardB] = false } do -- alone in its row: use the whole row
+        a.Size = (not b or b.Visible) and UDim2.new(0.5, -3, 1, 0) or UDim2.fromScale(1, 1)
     end
     for n, label in { [16] = "S", [32] = "M", [64] = "L", [128] = "XL" } do
         sizes[n].Text = text and label or tostring(n)
@@ -1313,37 +1314,82 @@ local function savedBlocks(g, b)
     return out
 end
 
--- everything you built on this server -> { x, y, z = where it stands, W, H, D, list }. Second result: blocks that don't fit the grid
-local function readBuild()
-    local bricks, found, skipped = workspace:FindFirstChild("Bricks"), {}, 0
+-- found = { { lowest corner, w, h, d, color }, ... } -> { x, y, z = where it stands, W, H, D, list }
+local function pack(found)
     local lo, hi = Vector3.new(math.huge, math.huge, math.huge), Vector3.new(-math.huge, -math.huge, -math.huge)
-    for _, o in bricks and bricks:GetDescendants() or {} do
-        if o:IsA("BasePart") and o.Parent and o.Parent.Name == LP.Name then
-            local s, r = o.Size, o.Orientation
-            local w, h, d = math.round(s.X), math.round(s.Y), math.round(s.Z)
-            local straight = not r or math.abs(r.X) + math.abs(r.Y) + math.abs(r.Z) < 0.1
-            if straight and w > 0 and h > 0 and d > 0 and (s - Vector3.new(w, h, d)).Magnitude < 0.05 then
-                local low = o.Position - s / 2
-                low = Vector3.new(math.round(low.X), math.round(low.Y), math.round(low.Z))
-                table.insert(found, { low, w, h, d, o.Color })
-                lo = Vector3.new(math.min(lo.X, low.X), math.min(lo.Y, low.Y), math.min(lo.Z, low.Z))
-                hi = Vector3.new(math.max(hi.X, low.X + w), math.max(hi.Y, low.Y + h), math.max(hi.Z, low.Z + d))
-            else
-                skipped += 1
-            end
-        end
+    for _, f in found do
+        local low = f[1]
+        lo = Vector3.new(math.min(lo.X, low.X), math.min(lo.Y, low.Y), math.min(lo.Z, low.Z))
+        hi = Vector3.new(math.max(hi.X, low.X + f[2]), math.max(hi.Y, low.Y + f[3]), math.max(hi.Z, low.Z + f[4]))
     end
-    if #found == 0 then return nil, skipped end
     local l = {}
     for _, f in found do
         local at, c = f[1] - lo, f[5]
         for _, v in { at.X, at.Y, at.Z, f[2], f[3], f[4], math.round(c.R * 255) * 65536 + math.round(c.G * 255) * 256 + math.round(c.B * 255) } do table.insert(l, v) end
     end
-    return { x = lo.X, y = lo.Y, z = lo.Z, W = hi.X - lo.X, H = hi.Y - lo.Y, D = hi.Z - lo.Z, list = l }, skipped
+    return { x = lo.X, y = lo.Y, z = lo.Z, W = hi.X - lo.X, H = hi.Y - lo.Y, D = hi.Z - lo.Z, list = l }
+end
+
+local function myBricks()
+    local bricks, out = workspace:FindFirstChild("Bricks"), {}
+    for _, o in bricks and bricks:GetDescendants() or {} do
+        if o:IsA("BasePart") and o.Parent and o.Parent.Name == LP.Name then table.insert(out, o) end
+    end
+    return out
+end
+
+-- everything you built on this server, packed. Second result: how many blocks don't fit the grid
+local function readBuild()
+    local found, skipped = {}, 0
+    for _, o in myBricks() do
+        local s, r = o.Size, o.Orientation
+        local w, h, d = math.round(s.X), math.round(s.Y), math.round(s.Z)
+        local straight = not r or math.abs(r.X) + math.abs(r.Y) + math.abs(r.Z) < 0.1
+        if straight and w > 0 and h > 0 and d > 0 and (s - Vector3.new(w, h, d)).Magnitude < 0.05 then
+            local low = o.Position - s / 2
+            table.insert(found, { Vector3.new(math.round(low.X), math.round(low.Y), math.round(low.Z)), w, h, d, o.Color })
+        else
+            skipped += 1
+        end
+    end
+    if #found == 0 then return nil, skipped end
+    return pack(found), skipped
+end
+
+-- the plan of the build that was started last, so it can be continued after a kick or crash
+local LAST = "BluePrintLast.json"
+local function keepPlan(blocks)
+    pcall(function()
+        local found = {}
+        for i, k in blocks do found[i] = { k.corner - Vector3.new(0.5, 0.5, 0.5), k.size.X, k.size.Y, k.size.Z, k.color } end
+        local g = pack(found)
+        g.name = "Last build"
+        writefile(LAST, S.HttpService:JSONEncode(g))
+    end)
 end
 
 ---------------------------------------------------------------- grid -> blocks
 local thick = 1 -- studs, for pictures and text
+
+-- a board behind (between) the letters, one stud bigger on every side
+local BOARDS = { { "None" }, { "Black", Color3.fromRGB(25, 25, 25) }, { "White", Color3.fromRGB(245, 245, 245) }, { "Blue", Color3.fromRGB(30, 70, 170) }, { "Red", Color3.fromRGB(170, 35, 35) }, { "Wood", Color3.fromRGB(125, 85, 50) } }
+local board = 1
+local function addBoard(g, color)
+    local up = g.D == 1
+    local rows = (up and g.H or g.D) + 2
+    local out = table.clone(g)
+    for k in g do
+        if type(k) == "number" then out[k] = nil end
+    end
+    out.W, out.H, out.D, out.n = g.W + 2, up and rows or 1, up and 1 or rows, (g.W + 2) * rows
+    for r = 0, rows - 1 do
+        for x = 0, out.W - 1 do
+            local inside = x > 0 and x <= g.W and r > 0 and r < rows - 1
+            out[r * out.W + x + 1] = inside and g[(r - 1) * g.W + x] or color
+        end
+    end
+    return out
+end
 
 local function makeBlocks(g, n, b)
     if g.list then return savedBlocks(g, b) end
@@ -1450,12 +1496,14 @@ end
 
 ---------------------------------------------------------------- build engine
 --ENGINE-START
+local alive, report, learned, rememberServer, estimate, runBuild, runRemove
+do
 local TOOLS = { "Build", "Shape", "Paint" }
 local ours = setmetatable({}, { __mode = "k" }) -- bricks this script resized, only these may be deleted
 local painted = setmetatable({}, { __mode = "k" }) -- bricks this script painted, so repairs can skip them
 local toolCache = {}
 
-local function alive()
+function alive()
     local ch = LP.Character
     local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
     local hum = ch and ch:FindFirstChildOfClass("Humanoid")
@@ -1508,17 +1556,48 @@ local function missingTools()
     return #miss > 0 and table.concat(miss, ", ") or nil
 end
 
-local report = "" -- how the last build went, for finding out why it was slow
+report = "" -- how the last build went, for finding out why it was slow
 -- what this server turned out to need, kept for the next build: seconds between two uses of a tool (0 = no limit),
 -- gap = between two resizes of the same block, tests = how often each tool was tested
-local learned = { zone = nil, build = 0, shape = 0, brush = 0, gap = 0, tests = { build = 0, shape = 0, brush = 0 } }
-local TRY = { 0, 0.02, 0.04, 0.06, 0.1, 0.15, 0.25, 0.5 }
+-- single = resizes only work one by one
+learned = { zone = nil, build = 0, shape = 0, brush = 0, gap = 0, single = false, tests = { build = 0, shape = 0, brush = 0 } }
+
+-- kept in a file per game for a day, so the first build of a new session doesn't have to find it all out again
+local LEARNED = "BluePrintLearned.json"
+local function learnedFile()
+    local ok, t = pcall(function() return S.HttpService:JSONDecode(readfile(LEARNED)) end)
+    return ok and type(t) == "table" and t or {}
+end
+function rememberServer()
+    pcall(function()
+        local all = learnedFile()
+        for k, v in all do
+            if type(v) ~= "table" or type(v.time) ~= "number" or os.time() - v.time > 86400 then all[k] = nil end
+        end
+        local mine = table.clone(learned)
+        mine.time = all[tostring(game.PlaceId)] and all[tostring(game.PlaceId)].time or os.time() -- the day starts at the first measurement
+        all[tostring(game.PlaceId)] = mine
+        writefile(LEARNED, S.HttpService:JSONEncode(all))
+    end)
+end
+pcall(function()
+    local v = learnedFile()[tostring(game.PlaceId)]
+    if type(v) ~= "table" or os.time() - v.time > 86400 then return end
+    local function num(n, low, high) return type(n) == "number" and n >= low and n <= high and n or nil end
+    learned.zone, learned.single = num(v.zone, 4, 64), v.single == true
+    learned.gap = num(v.gap, 0, 1) or 0
+    for _, name in { "build", "shape", "brush" } do
+        learned[name] = num(v[name], 0, 1) or 0
+        learned.tests[name] = num(v.tests[name], 0, 2) or 0
+    end
+end)
+local TRY = { 0, 0.02, 0.035, 0.05, 0.07, 0.1, 0.13, 0.18, 0.25, 0.35, 0.5 }
 
 -- every tool gets its own pace (0-1): up while the server keeps up, down when it ignores that tool.
 -- all: shared by the tools, so together they never send more than C.rate actions per second
 -- name: its limit in `learned`
 local function newPacer(all, name)
-    local lastDrop, lastGood, slot, trouble, roof = 0, 0, 0, 0, 1 -- roof: the pace that was too fast last time
+    local lastDrop, lastGood, lastUse, slot, trouble, roof = 0, 0, 0, 0, 0, 1 -- roof: the pace that was too fast last time
     local p = { pace = C.burst and 0.6 or 1 }
     function p.good()
         local now = os.clock()
@@ -1541,6 +1620,9 @@ local function newPacer(all, name)
         all.slot = math.max(all.slot, now - 0.05) + 1 / C.rate
         local at = math.max(slot, all.slot)
         if at > now then task.wait(at - now) end
+        -- waits end on a frame, so two uses can still come out too close together
+        while least > 0 and os.clock() - lastUse < least - 0.004 and not stop do task.wait() end
+        lastUse = os.clock()
         return not stop
     end
     return p
@@ -1611,7 +1693,7 @@ local function flying(fn)
 end
 
 -- rough build time in seconds
-local function estimate(blocks)
+function estimate(blocks)
     local actions = 0
     for _, k in blocks do actions += k.size.X + k.size.Y + k.size.Z - 1 end -- place + paint + one per extra stud
     if not C.burst then return (actions * (lag() + 0.03) + #blocks * C.delay) / C.workers * 1.1 + 2 end
@@ -1620,7 +1702,7 @@ end
 
 -- onStatus(text, part done 0-1). mine: set that gets every brick this script placed
 -- returns: built, failed, reason
-local function runBuild(blocks, onStatus, mine)
+function runBuild(blocks, onStatus, mine)
     local bricks = workspace:FindFirstChild("Bricks")
     assert(bricks, "No Bricks folder, this game isn't supported")
     waitFor(function() return not missingTools() end, 10)
@@ -1656,8 +1738,17 @@ local function runBuild(blocks, onStatus, mine)
         end
 
         local FACES = { { "X", Enum.NormalId.Right }, { "Y", Enum.NormalId.Top }, { "Z", Enum.NormalId.Back } }
-        local burstOn = C.burst
+        local burstOn = C.burst and not learned.single
+        local measured = { build = learned.build, shape = learned.shape, brush = learned.brush }
         local suspect = { build = 0, shape = 0, brush = 0 } -- actions a tool ignored since its last test
+        -- every success takes a little suspicion away, so a few lost messages (bad connection) don't count as "too fast"
+        for name, p in { build = build, shape = shape, brush = brush } do
+            local good = p.good
+            p.good = function()
+                suspect[name] = math.max(0, suspect[name] - 0.2)
+                good()
+            end
+        end
         local zone, shrink, farBad = C.burst and learned.zone or C.burst and C.zone or C.minZone, false, 0
         local stats = { sent = 0, answers = 0, wait = 0, partial = 0, failed = 0 }
 
@@ -1846,7 +1937,7 @@ local function runBuild(blocks, onStatus, mine)
                         if left == 0 or stop or not brickOf(block) then break end
                         -- the server skipped some, find out why
                         stats.partial += 1
-                        if brickOf(block) ~= brick then burstOn = false break end -- resizing makes a new brick here, so only one by one works
+                        if brickOf(block) ~= brick then burstOn, learned.single = false, true break end -- resizing makes a new brick here, so only one by one works
                         if ignored(block, z) then return false, "out of reach" end
                         suspect.shape += 1
                         shape.bad()
@@ -1890,15 +1981,26 @@ local function runBuild(blocks, onStatus, mine)
                 k.mine = true
                 use("Build", workspace.Terrain, Enum.NormalId.Top, k.corner, "detailed")
             end
-            local function placed(n) -- makes sure some test blocks exist
-                for i = from, math.min(#list, from + n - 1) do
+            local function placed(n, useful) -- makes sure enough test blocks exist
+                local wait, made = math.max(0.1, learned.build * 1.5), {}
+                for i = from, #list do
                     local k = list[i]
-                    if not brickOf(k) and not stop then
-                        put(k)
-                        waitFor(function() return brickOf(k) ~= nil end, 1)
-                        task.wait(0.3)
+                    if n <= 0 or stop then break end
+                    if useful(k) then
+                        n -= 1
+                        if not brickOf(k) then
+                            put(k)
+                            table.insert(made, k)
+                            task.wait(wait)
+                        end
                     end
                 end
+                waitFor(function()
+                    for _, k in made do
+                        if not brickOf(k) then return false end
+                    end
+                    return true
+                end, patience(4, 0.35))
             end
             local function resize(k, skip)
                 local br = brickOf(k)
@@ -1911,11 +2013,12 @@ local function runBuild(blocks, onStatus, mine)
                     skip -= math.max(0, need)
                 end
             end
-            -- first(), pause, second(): returns the shortest pause where both worked, false when none did, nil when it can't be tested
-            local function find(prepare)
-                for _, pause in TRY do
-                    for _ = 1, 2 do
-                        task.wait(0.55) -- so the last test can't get in the way
+            -- first(), pause, second(): returns the shortest pause where both worked, false when none did, nil when it can't be tested.
+            -- guess: the pause to try first, the search goes down or up from there. enough: stop when this pause works
+            local function find(prepare, guess, enough)
+                local function works(pause, sure)
+                    for try = 1, 2 do
+                        task.wait(math.max(0.3, pause * 1.5)) -- so the last test can't get in the way
                         if stop then return nil end
                         local first, second, okA, okB = prepare()
                         if not first then return nil end
@@ -1924,13 +2027,31 @@ local function runBuild(blocks, onStatus, mine)
                         if pause > 0 then task.wait(pause) end
                         local real = os.clock() - at -- waits end on a frame, so it's a bit longer than asked
                         second()
-                        waitFor(function() return okA() and okB() end, patience(6, 0.5))
-                        if okA() and okB() then return pause > 0 and real * 1.1 + 0.005 or 0 end
-                        if okA() or okB() then break end -- both lost: something else went wrong, try once more
+                        waitFor(function() return okA() and okB() end, patience(4, 0.35))
+                        if okA() and okB() then return pause > 0 and real or 0 end
+                        if try == 1 and not sure and (okA() or okB()) then return false end -- both lost: something else went wrong, try once more
+                    end
+                    return false
+                end
+                local at = 1
+                while at < #TRY and TRY[at] < guess do at += 1 end
+                local best = works(TRY[at], true)
+                if best == nil or best and enough then return best end
+                local step = best and -1 or 1
+                while TRY[at + step] do
+                    at += step
+                    local r = works(TRY[at], step == -1) -- a lost message must not end the search too early
+                    if r == nil then return best or nil end
+                    if step == 1 and r then return r end
+                    if step == -1 then
+                        if not r then return best end
+                        best = r
                     end
                 end
-                return false
+                return best
             end
+            local usual = math.max(learned.build, learned.shape, learned.brush) -- the tools are often limited in the same way
+            if usual == 0 then usual = 0.05 end
 
             if name == "build" then
                 return find(function()
@@ -1938,9 +2059,9 @@ local function runBuild(blocks, onStatus, mine)
                     local b = a and pick(function(k) return not brickOf(k) end, a)
                     if not b then return nil end
                     return function() put(a) end, function() put(b) end, function() return brickOf(a) end, function() return brickOf(b) end
-                end)
+                end, usual)
             elseif name == "brush" then
-                placed(10)
+                placed(16, function(k) return math.abs(k.color.R - PLATE.R) + math.abs(k.color.G - PLATE.G) + math.abs(k.color.B - PLATE.B) > 0.1 end)
                 return find(function()
                     local function plain(k) return brickOf(k) and not painted[brickOf(k)] and not colorOk(k) end
                     local a = pick(plain)
@@ -1948,22 +2069,23 @@ local function runBuild(blocks, onStatus, mine)
                     if not b then return nil end
                     local function color(k) return function() use("Paint", brickOf(k), Enum.NormalId.Left, here(), "both 🤝", k.color, "plastic", "") end end
                     return color(a), color(b), function() return colorOk(a) end, function() return colorOk(b) end
-                end)
+                end, usual)
             end
-            placed(6)
+            placed(12, function(k) return k.size.X + k.size.Y + k.size.Z > 4.5 end) -- at least two resizes
             local tool = find(function()
                 local a = pick(function(k) return sizeLeft(k) > 0 end)
                 local b = a and pick(function(k) return sizeLeft(k) > 0 end, a)
                 if not b then return nil end
                 local la, lb = sizeLeft(a), sizeLeft(b)
                 return function() resize(a, 0) end, function() resize(b, 0) end, function() return sizeLeft(a) < la end, function() return sizeLeft(b) < lb end
-            end)
+            end, usual)
+            -- the same block twice: only interesting when that needs a longer pause than two blocks
             local one = find(function()
                 local a = pick(function(k) return sizeLeft(k) > 1 end)
                 if not a then return nil end
                 local la = sizeLeft(a)
                 return function() resize(a, 0) end, function() resize(a, 1) end, function() return sizeLeft(a) < la end, function() return sizeLeft(a) < la - 1 end
-            end)
+            end, tool or usual, (tool or 0) > 0)
             return tool, one
         end
 
@@ -1971,7 +2093,10 @@ local function runBuild(blocks, onStatus, mine)
         local function suspicious()
             if not C.burst then return nil end
             for _, name in { "build", "shape", "brush" } do
-                if suspect[name] >= (learned.tests[name] >= 1 and 15 or 3) and learned.tests[name] < 2 then return name end
+                if learned[name] > 0 and suspect[name] >= 4 and learned[name] < measured[name] * 1.3 then -- measured before, but a little too fast
+                    learned[name], suspect[name] = math.min(1, learned[name] * 1.15 + 0.005), 0
+                end
+                if suspect[name] >= (learned.tests[name] >= 1 and 15 or 4) and learned.tests[name] < 2 then return name end
             end
             return nil
         end
@@ -1982,10 +2107,10 @@ local function runBuild(blocks, onStatus, mine)
             learned.tests[name] += limit and 1 or 0.25
             if good and one == false then burstOn = false end -- only one by one works here
             if not good or not limit then return end -- not possible with these blocks, maybe later
-            learned[name] = limit
+            learned[name], measured[name] = limit, limit
             local p = name == "build" and build or name == "shape" and shape or brush
             if limit > 0 then p.pace = 1 end -- the limit is known now, so no more guessing
-            if name == "shape" and one then learned.gap = one > limit and one or 0 end
+            if name == "shape" and one then learned.gap = one > limit + 0.02 and one or 0 end
         end
 
         local pending, done, inRow, fatal, reasons = {}, 0, 0, nil, {}
@@ -2046,7 +2171,13 @@ local function runBuild(blocks, onStatus, mine)
                     if stop or fatal then break end
                     local nextOne = 1
                     if not shrink then
-                        table.sort(z, function(m, n) return m.corner.Y < n.corner.Y end)
+                        -- bottom first, and at the same height the blocks with the most resizes first, so none of those is left for the end
+                        -- (not when the Shape tool is limited: then a mix keeps all three tools busy)
+                        local mix = learned.shape > 0
+                        table.sort(z, function(m, n)
+                            if m.corner.Y ~= n.corner.Y then return m.corner.Y < n.corner.Y end
+                            return not mix and m.size.X + m.size.Y + m.size.Z > n.size.X + n.size.Y + n.size.Z
+                        end)
                         fly(z.hover)
                         task.wait(0.12 + lag()) -- let the server see the new position before building
                     end
@@ -2137,7 +2268,7 @@ local function runBuild(blocks, onStatus, mine)
 end
 
 -- deletes bricks from a set made by runBuild. returns: removed, left
-local function runRemove(mine, onStatus)
+function runRemove(mine, onStatus)
     if not getTool("Delete") then error("You need the Delete tool for this", 0) end
     local todo = {}
     for br in mine do
@@ -2187,8 +2318,12 @@ local function runRemove(mine, onStatus)
         return gone, total - gone
     end)
 end
+end
 --ENGINE-END
 
+--JOBS-START
+local auto, undo, wipe, halt
+do
 local jobs = {} -- finished or stopped builds, newest last: { grid, base, mine = set of bricks }
 
 local function goBack()
@@ -2212,7 +2347,7 @@ local function job(fn)
     end)
 end
 
-local function auto()
+function auto()
     if busy then return end
     if not lastGrid then return st("Press Import first so there is a preview to build.", WARN) end
     job(function()
@@ -2221,6 +2356,7 @@ local function auto()
             local blocks, began = makeBlocks(lastGrid, curN, lastBase), os.clock()
             assert(#blocks > 0, "Nothing to build, it's fully transparent")
             st("Starting...")
+            keepPlan(blocks)
             if model then model.Parent = nil end
             local this = jobs[#jobs]
             if not this or this.grid ~= lastGrid or this.base ~= lastBase then
@@ -2232,6 +2368,7 @@ local function auto()
             report = ("[BluePrint] %s: %s%s"):format(mode, report, why and ", problem: " .. why or "")
             print(report)
             pcall(function() setclipboard(report) end)
+            if C.burst and failed == 0 then rememberServer() end
             if stop then return st(("Stopped at %d / %d. Press Auto Build to continue, or Undo to remove it."):format(done, #blocks), WARN) end
             allGood = failed == 0
             goBack()
@@ -2252,7 +2389,7 @@ local function auto()
 end
 
 local sure = 0
-local function undo()
+function undo()
     if busy then return end
     local last = jobs[#jobs]
     while last and not next(last.mine) do
@@ -2276,7 +2413,32 @@ local function undo()
     end)
 end
 
-local function halt() stop = true end
+local wipeSure = 0
+function wipe()
+    if busy then return st("Wait for the current job, or press Stop.", WARN) end
+    local mine, n = {}, 0
+    for _, o in myBricks() do
+        mine[o] = true
+        n += 1
+    end
+    if n == 0 then return st("You haven't built anything on this server yet.", WARN) end
+    if os.clock() > wipeSure then
+        wipeSure = os.clock() + 4
+        return st(("Delete ALL your %d blocks on this server, also ones you placed by hand? Press again."):format(n), WARN)
+    end
+    wipeSure = 0
+    job(function()
+        st("Removing...")
+        local gone, left = runRemove(mine, progress)
+        if stop then return st(("Stopped, %d removed."):format(gone), WARN) end
+        goBack()
+        st(left == 0 and ("Removed all %d blocks."):format(gone) or ("Removed %d, %d wouldn't go. Try again."):format(gone, left), left == 0 and GOOD or WARN)
+    end)
+end
+
+function halt() stop = true end
+end
+--JOBS-END
 
 ---------------------------------------------------------------- decals tab
 local RECENT = "BluePrintRecent.json"
@@ -2412,6 +2574,7 @@ local function importText()
     guarded(function()
         local g, unknown = textGrid(textBox.Text, textColor, math.max(1, size // 16), not upright)
         if not g then return st("Type some text first.", BAD) end
+        if BOARDS[board][2] then g = addBoard(g, BOARDS[board][2]) end
         local info = showGrid(g, size)
         local skipped = #unknown > 0 and " Skipped: " .. table.concat(unknown, " ") .. "." or ""
         st(("Text ready: %d studs wide, %s%s Press Auto Build."):format(g.W, info, skipped), #unknown > 0 and WARN or GOOD)
@@ -2443,7 +2606,11 @@ local function showSaves()
     for _, o in saveList:GetChildren() do
         if o:IsA("Frame") then o:Destroy() end
     end
-    for i, s in loadSaves() do
+    local all = loadSaves()
+    local ok, last = pcall(function() return S.HttpService:JSONDecode(readfile(LAST)) end)
+    if ok and type(last) == "table" then table.insert(all, 1, last) end
+    for i, s in all do
+        local isLast = s == last
         if type(s) == "table" and type(s.list) == "table" then
             local f = new("Frame", { Size = UDim2.new(1, -6, 0, 20), BackgroundTransparency = 1, LayoutOrder = i }, saveList)
             local function add(text, col, x, w)
@@ -2467,11 +2634,15 @@ local function showSaves()
                     return st(("Delete the save \"%s\"? Press X again."):format(s.name), WARN)
                 end
                 guarded(function()
-                    local t = loadSaves()
-                    for k, v in t do
-                        if v.name == s.name then table.remove(t, k) break end
+                    if isLast then
+                        writefile(LAST, "")
+                    else
+                        local t = loadSaves()
+                        for k, v in t do
+                            if v.name == s.name then table.remove(t, k) break end
+                        end
+                        storeSaves(t)
                     end
-                    storeSaves(t)
                     showSaves()
                     st("Save deleted.")
                 end)
@@ -2537,13 +2708,14 @@ local function showDecals()
 end
 
 ---------------------------------------------------------------- wiring
+do
 for n, t in tabs do
     t.Activated:Connect(function()
         setTab(n)
         if n == "Decals" and not loaded then showDecals() end
         if n == "Saves" then
             showSaves()
-            st("Click a name to place it in front of you, or Spot for where it stood before.")
+            st("Click a name to place it in front of you, or Spot for where it stood. Spot on Last build continues it.")
         end
     end)
 end
@@ -2556,7 +2728,7 @@ local speeds = { { "Safe", 3, 0.1, 40, false }, { "Normal", C.workers, C.delay, 
 local speed = 2
 local function save()
     pcall(function()
-        writefile(SETTINGS, S.HttpService:JSONEncode({ size = size, speed = speed, up = upright, detail = detail, bg = dropBG, style = style, thick = thick }))
+        writefile(SETTINGS, S.HttpService:JSONEncode({ size = size, speed = speed, up = upright, detail = detail, bg = dropBG, style = style, thick = thick, board = board }))
     end)
 end
 
@@ -2574,6 +2746,7 @@ end
 local function setUp(v) upright, dirB.Text = v, v and "Direction: Up" or "Direction: Flat" end
 local function setDetail(i) detail, detailB.Text = i, "Detail: " .. DETAIL[i][1] end
 local function setStyle(i) style, styleB.Text = i, "Style: " .. STYLES[i][1] end
+local function setBoard(i) board, boardB.Text = i, "Board: " .. BOARDS[i][1] end
 local function setThick(n) thick, thickB.Text = n, "Thick: " .. n end
 local function setBG(v) dropBG, bgB.Text = v, v and "BG: Remove" or "BG: Keep" end
 
@@ -2585,6 +2758,7 @@ setUp(saved.up == true)
 setDetail(DETAIL[saved.detail] and saved.detail or 2)
 setBG(saved.bg == true)
 setStyle(STYLES[saved.style] and saved.style or 1)
+setBoard(BOARDS[saved.board] and saved.board or 1)
 setThick(type(saved.thick) == "number" and math.clamp(math.round(saved.thick), 1, 8) or 1)
 
 for n, b in sizes do
@@ -2616,6 +2790,12 @@ styleB.Activated:Connect(function()
     if busy then return end
     setStyle(style % #STYLES + 1)
     relook()
+end)
+boardB.Activated:Connect(function()
+    if busy then return end
+    setBoard(board % #BOARDS + 1)
+    save()
+    if model and lastGrid and lastGrid.text then importText() end
 end)
 thickB.Activated:Connect(function()
     if busy then return end
@@ -2649,6 +2829,7 @@ importB.Activated:Connect(function() if tab == "Text" then importText() else imp
 autoB.Activated:Connect(auto)
 stopB.Activated:Connect(halt)
 undoB.Activated:Connect(undo)
+wipeB.Activated:Connect(wipe)
 
 moveB.Activated:Connect(function()
     if busy then return end
@@ -2745,3 +2926,4 @@ gui.Destroying:Connect(function()
 end)
 
 if C.announce then task.delay(1, say, "Blue Print script made by MuZo") end
+end

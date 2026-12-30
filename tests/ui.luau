@@ -39,7 +39,7 @@ local function open(opt)
     function W.import(id) W.ui.id.Text = tostring(id) return W.press(W.ui.import) end
     function W.built() -- does the world match the grid that was built?
         local s = W.api.state()
-        local blocks = s.grid.W and W.api.voxBlocks(s.grid, s.base) or W.api.toBlocks(s.grid, s.n, s.base)
+        local blocks = W.api.makeBlocks(s.grid, s.n, s.base)
         W.wait(3)
         return M.check(W, blocks)
     end
@@ -262,6 +262,14 @@ local function child(o, text)
     return nil
 end
 
+-- a button in the row of one save
+local function saved(ui, name, button)
+    for _, f in ui.saves:GetChildren() do
+        if f:IsA("Frame") and child(f, name .. " (") then return button and child(f, button) or child(f, name .. " (") end
+    end
+    return nil
+end
+
 test("shapes", {}, function(W, ui)
     W.press(ui.tabs.Shapes)
     ok("speed uses the whole row", ui.speed.Size.X.Scale == 1)
@@ -363,7 +371,7 @@ test("save a build", { files = mine }, function(W, ui)
     W.press(ui.save)
     local rows = 0
     for _, k in ui.saves:GetChildren() do if k:IsA("Frame") then rows += 1 end end
-    ok("same name replaces", rows == 1, rows)
+    ok("same name replaces", rows == 2, rows) -- it and "Last build"
     mine.cells = count(W) - 1.5
     mine.spots = {}
     for b in W.all do if b.SSize.X ~= 1.5 then mine.spots[tostring(b.SPos)] = tostring(b.SSize) end end
@@ -371,20 +379,74 @@ end)
 test("load it on another server", { files = mine }, function(W, ui)
     W.hrp.CFrame = CF.new(300, 3, 0) W.wait(.2)
     W.press(ui.tabs.Saves)
-    local s = W.press(child(ui.saves, "Spot"))
+    local s = W.press(saved(ui, "My tree", "Spot"))
     ok("spot ready", s:find("My tree"), s)
     s = W.press(ui.auto)
     ok("rebuilt", s:find("^Done") and count(W) == mine.cells, `{s} {count(W)} {mine.cells}`)
     local same = true
     for b in W.all do if mine.spots[tostring(b.SPos)] ~= tostring(b.SSize) then same = false end end
     ok("exact same spots", same)
-    W.press(child(ui.saves, "My tree")) W.press(ui.rotate)
+    W.press(saved(ui, "My tree")) W.press(ui.rotate)
     s = W.press(ui.auto)
     ok("second copy in front", s:find("^Done") and count(W) == mine.cells * 2, `{s} {count(W)}`)
-    ok("delete asks", W.press(child(ui.saves, "X")):find("again"))
-    W.press(child(ui.saves, "X"))
-    ok("deleted", child(ui.saves, "My tree") == nil)
+    ok("delete asks", W.press(saved(ui, "My tree", "X")):find("again"))
+    W.press(saved(ui, "My tree", "X"))
+    ok("deleted", saved(ui, "My tree") == nil and saved(ui, "Last build") ~= nil)
+    W.press(saved(ui, "Last build", "X")) W.press(saved(ui, "Last build", "X"))
+    ok("last build deleted", saved(ui, "Last build") == nil)
+    ok("wipe asks", W.press(ui.wipe):find("ALL your " .. "%d+ blocks"), W.api.state().status)
+    ok("wiped", W.press(ui.wipe):find("Removed all") and count(W) == 0, W.api.state().status)
+    ok("nothing left to wipe", W.press(ui.wipe):find("haven't built"))
 end)
+
+local kicked = {}
+test("kicked in the middle of a build", { files = kicked }, function(W, ui)
+    W.press(ui.sizes[32]) W.import(1)
+    W.fire(ui.auto) W.wait(4)
+    kicked.bricks = {}
+    for b in W.all do table.insert(kicked.bricks, { b.SPos, b.SSize, b.Color, b.material }) end
+    ok("kicked halfway", #kicked.bricks > 50 and W.api.state().busy, #kicked.bricks)
+end)
+test("back after the kick", { files = kicked }, function(W, ui)
+    for _, b in kicked.bricks do W.brick(b[1], b[2], b[3]).material = b[4] end
+    W.hrp.CFrame = CF.new(200, 3, 90) W.wait(.2)
+    W.press(ui.tabs.Saves)
+    W.press(saved(ui, "Last build", "Spot"))
+    local s = W.press(ui.auto)
+    ok("continued", s:find("^Done"), s)
+    local wrong, extra = W.built()
+    ok("continued build is right", wrong == 0 and extra == 0, `{wrong} {extra}`)
+end)
+
+test("text board", {}, function(W, ui)
+    W.press(ui.tabs.Text)
+    ui.text.Text = "Hi"
+    W.press(ui.import)
+    local plain = W.api.state().grid
+    W.press(ui.board)
+    local g = W.api.state().grid
+    ok("board redraws the text", g.W == plain.W + 2 and g.D == plain.D + 2 and ui.board.Text == "Board: Black", `{g.W} {g.D}`)
+    local s = W.press(ui.auto)
+    ok("board built", s:find("^Done") and count(W) == g.W * g.D, `{s} {count(W)}`)
+end)
+
+local memory = {}
+local function timed(date)
+    local took
+    test("server memory " .. date, { files = memory, toolcd = .05, date = date }, function(W, ui)
+        W.press(ui.sizes[32]) W.import(1)
+        local t = W.now()
+        ok("built", W.press(ui.auto):find("^Done"), W.api.state().status)
+        took = W.now() - t
+    end)
+    return took
+end
+do
+    local first, second, later = timed(1e9), timed(1e9 + 3600), timed(1e9 + 90000)
+    ok("remembers the server", second < first - 3, `{first} {second}`)
+    ok("forgets after a day", math.abs(later - first) < 1, `{first} {later}`)
+    print(("first build %.1fs, next session %.1fs, a day later %.1fs"):format(first, second, later))
+end
 
 local function inventory(url)
     if url:find("inventory.roblox.com/v2/users/77/", 1, true) then

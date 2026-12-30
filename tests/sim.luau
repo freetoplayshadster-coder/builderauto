@@ -254,7 +254,7 @@ local function world(file, opt)
     me.Chatted = sig({})
     hrp.CFrame = CF.new(0, 3, 0)
     hrp.Position = V3.new(0, 3, 0)
-    local env = { task = T, os = { clock = function() return now end }, Vector3 = V3, Vector2 = rb.Vector2, CFrame = CF, Color3 = C3,
+    local env = { task = T, os = { clock = function() return now end, time = function() return (opt.date or 1e9) + now // 1 end }, Vector3 = V3, Vector2 = rb.Vector2, CFrame = CF, Color3 = C3,
         UDim = rb.UDim, UDim2 = rb.UDim2, ColorSequence = rb.ColorSequence, ColorSequenceKeypoint = rb.ColorSequenceKeypoint,
         Enum = setmetatable({ NormalId = { Right = "R", Top = "T", Back = "B", Left = "L" }, ChatVersion = { TextChatService = "new" }, ResamplerMode = { Pixelated = 1 } },
             { __index = function(_, k) return rb.Enum[k] end }),
@@ -264,11 +264,11 @@ local function world(file, opt)
         game = { GetService = function(_, n) return services[n] end, GetObjects = function(_, u) return opt.objects and opt.objects(u, instance) or {} end, HttpGet = function(_, u) T.wait(0.1) return opt.web and opt.web(u) or error("offline") end } }
     local src = fs.readFile(file) .. [[
 
-return { C = C, toBlocks = toBlocks, voxBlocks = voxBlocks, simplify = simplify, cut = cutBackground, estimate = estimate, text = textGrid, SHAPES = SHAPES, shapeGrid = shapeGrid,
+return { C = C, toBlocks = toBlocks, makeBlocks = makeBlocks, voxBlocks = voxBlocks, simplify = simplify, cut = cutBackground, estimate = estimate, text = textGrid, SHAPES = SHAPES, shapeGrid = shapeGrid,
     report = function() return report end, learned = learned, run = runBuild, remove = runRemove, stop = function(v) stop = v end, up = function(v) upright = v end,
     state = function() return { busy = busy, status = statusL.Text, grid = lastGrid, base = lastBase, model = model, size = size, n = curN, raw = lastRaw } end,
     ui = { id = idBox, text = textBox, sizes = sizes, sizeBox = sizeBox, import = importB, auto = autoB, stop = stopB, undo = undoB, move = moveB, clear = clearB,
-        rotate = rotateB, up = upB, down = downB, dir = dirB, speed = speedB, detail = detailB, bg = bgB, tabs = tabs, list = list, saveBox = saveBox, save = saveB, saves = saveList, shapes = shapeList, thick = thickB, style = styleB, left = leftB, right = rightB, far = farB, near = nearB, main = main, scale = scale, gui = gui, close = closeB, bar = bar, fill = fill, swatches = colorRow } }]]
+        rotate = rotateB, up = upB, down = downB, dir = dirB, speed = speedB, detail = detailB, bg = bgB, tabs = tabs, list = list, saveBox = saveBox, save = saveB, wipe = wipeB, board = boardB, saves = saveList, shapes = shapeList, thick = thickB, style = styleB, left = leftB, right = rightB, far = farB, near = nearB, main = main, scale = scale, gui = gui, close = closeB, bar = bar, fill = fill, swatches = colorRow } }]]
     local W = { stats = stats, all = all, me = me, hum = hum, hrp = hrp, respawn = spawnChar, at = at, files = files, ws = ws, gui = gui, wait = T.wait, now = function() return now end }
     local chunk = luau.load(luau.compile(src, { optimizationLevel = 1, debugLevel = 2 }), { environment = env, injectGlobals = true, debugName = "script" })
     T.spawn(function() W.api = chunk() end)
