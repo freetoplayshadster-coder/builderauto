@@ -153,6 +153,41 @@ test("text", {}, function(W, ui)
     ok("detail keeps text", W.api.state().grid ~= nil)
 end)
 
+local fs = require("@lune/fs")
+local png = fs.readFile("tests/ball.png")
+local asked = {}
+local function web(url)
+    table.insert(asked, url)
+    if url:find("thumbnails.roblox.com", 1, true) then
+        local id = url:match("assetIds=(%d+)")
+        if id == "13" then return '{"data":[{"targetId":13,"state":"Blocked","imageUrl":""}]}' end
+        if id == "12" and #asked < 3 then return '{"data":[{"targetId":12,"state":"Pending","imageUrl":""}]}' end
+        return '{"data":[{"targetId":11,"state":"Completed","imageUrl":"https://tr.rbxcdn.com/pic"}]}'
+    elseif url == "https://tr.rbxcdn.com/pic" or url == "https://site.com/a.png" then return png
+    elseif url == "https://site.com/b.jpg" then return "\255\216\255 jpg"
+    elseif url:find("^https://wsrv.nl/") and url:find("b.jpg", 1, true) then return png
+    elseif url == "https://site.com/page" then return "<html>" end
+    return nil
+end
+test("locked decals and links", { locked = true, web = web }, function(W, ui)
+    local s = W.import(11)
+    ok("thumbnail", s:find("Preview ready: 16x16"), s)
+    ok("thumbnail pixels", W.api.state().raw[8 * 16 + 9] and W.api.state().raw[8 * 16 + 9].R > .7 and not W.api.state().raw[1])
+    s = W.press(ui.auto)
+    ok("thumbnail built", s:find("^Done"), s)
+    asked = {}
+    ok("thumbnail not ready at first", W.import(12):find("Preview ready"), W.api.state().status)
+    ok("blocked", W.import(13):find("Blocked"), W.api.state().status)
+    ok("png link", W.import("https://site.com/a.png"):find("Preview ready"), W.api.state().status)
+    asked = {}
+    ok("jpg link", W.import("https://site.com/b.jpg"):find("Preview ready"), W.api.state().status)
+    ok("jpg went through the converter", #asked == 2 and asked[2]:find("wsrv"))
+    ok("page link", W.import("https://site.com/page"):find("doesn't lead to a picture"), W.api.state().status)
+    asked = {}
+    ok("roblox link is an ID", W.import("https://create.roblox.com/store/asset/11/Name"):find("Preview ready") and asked[1]:find("assetIds=11"), W.api.state().status)
+    ok("failed import keeps the old preview", W.import(13):find("Error") and W.api.state().model ~= nil)
+end)
+
 test("stop, keep going, undo", {}, function(W, ui)
     W.press(ui.sizes[32]) W.import(1)
     W.fire(ui.auto) W.wait(4)

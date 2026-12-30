@@ -1,5 +1,5 @@
 --[[ BluePrint Auto - MuZo (direct build)
-    Type a decal, image, mesh or model ID: pictures become flat grids, meshes and models become 3D grids.
+    Type a decal, image, mesh or model ID, or a link to a picture: pictures become flat grids, meshes and models become 3D grids.
     Text tab = build words. Decals tab = click one of your decals instead of typing its ID.
     Import = ghost preview in front of you. Auto = builds it with the Build/Shape/Paint tools. Stop = stop.
     Detail = fewer colors means fewer blocks and a faster build. BG = cut out a plain background.
@@ -27,7 +27,7 @@ local C = {
     goBack = true,   -- return to where you started when the build is finished
     announce = true, -- credit message in chat on start
 }
-local TH, PLATE = 0.2, Color3.fromRGB(163, 162, 165)
+local PLATE = Color3.fromRGB(163, 162, 165)
 local WIDTH = 190
 local BG, PANEL, ACCENT = Color3.fromRGB(22, 22, 28), Color3.fromRGB(38, 38, 50), Color3.fromRGB(70, 110, 255)
 local GOOD, BAD, WARN, TEXT = Color3.fromRGB(90, 210, 130), Color3.fromRGB(240, 90, 90), Color3.fromRGB(240, 190, 80), Color3.fromRGB(230, 230, 240)
@@ -114,7 +114,7 @@ for _, n in { "ID", "Text", "Decals" } do
 end
 
 local idBox = round(new("TextBox", {
-    Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = PANEL, BorderSizePixel = 0, Text = "", PlaceholderText = "Decal / Mesh / Model ID",
+    Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = PANEL, BorderSizePixel = 0, Text = "", PlaceholderText = "ID or picture link",
     PlaceholderColor3 = Color3.fromRGB(140, 140, 155), TextColor3 = TEXT, Font = Enum.Font.Gotham, TextSize = 12,
     ClearTextOnFocus = false, LayoutOrder = nxt(),
 }, body), 6)
@@ -232,15 +232,300 @@ local dragConn = S.UserInputService.InputChanged:Connect(function(i)
     end
 end)
 
+---------------------------------------------------------------- PNG files
+--PNG-START
+-- unpacks zlib data into a buffer of at most `size` bytes
+local LEN_BASE = { 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258 }
+local LEN_BITS = { 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0 }
+local DIST_BASE = { 1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577 }
+local DIST_BITS = { 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13 }
+local function inflate(data, size)
+    local src, total, pos = buffer.fromstring(data), #data, 2 -- 2 = after the zlib header
+    local out, n, bits, have = buffer.create(size), 0, 0, 0
+
+    local function need(k)
+        while have < k do
+            if pos < total then bits += buffer.readu8(src, pos) * 2 ^ have end
+            if pos > total + 8 then error("The picture file is cut off", 0) end
+            pos += 1
+            have += 8
+        end
+    end
+    local function take(k)
+        if k == 0 then return 0 end
+        need(k)
+        local v = bits % 2 ^ k
+        bits = bits // 2 ^ k
+        have -= k
+        return v
+    end
+    -- code lengths -> lookup: next `max` bits -> symbol * 16 + length
+    local function tree(lens, count)
+        local max, num, first, code = 0, {}, {}, 0
+        for i = 1, count do
+            local l = lens[i] or 0
+            if l > 0 then num[l] = (num[l] or 0) + 1 max = math.max(max, l) end
+        end
+        for l = 1, 15 do
+            code = (code + (num[l - 1] or 0)) * 2
+            first[l] = code
+        end
+        local map = table.create(2 ^ max, 0)
+        for i = 1, count do
+            local l = lens[i] or 0
+            if l > 0 then
+                local c, rev = first[l], 0
+                first[l] += 1
+                for _ = 1, l do rev = rev * 2 + c % 2 c = c // 2 end
+                for k = rev, 2 ^ max - 1, 2 ^ l do map[k + 1] = (i - 1) * 16 + l end
+            end
+        end
+        return map, max
+    end
+    local function symbol(map, max)
+        need(max)
+        local v = map[bits % 2 ^ max + 1]
+        if not v or v == 0 then error("The picture file is damaged", 0) end
+        local l = v % 16
+        bits = bits // 2 ^ l
+        have -= l
+        return v // 16
+    end
+
+    local fixedL, fixedLMax, fixedD, fixedDMax
+    local clock = os.clock()
+    repeat
+        local last, kind = take(1), take(2)
+        if kind == 0 then
+            take(have % 8)
+            local len = take(16)
+            take(16)
+            while len > 0 and have > 0 do -- bytes that were already read ahead
+                if n < size then buffer.writeu8(out, n, take(8)) else take(8) end
+                n += 1
+                len -= 1
+            end
+            local fits = math.min(len, size - n, total - pos)
+            if fits > 0 then buffer.copy(out, n, src, pos, fits) end
+            n += len
+            pos += len
+        elseif kind == 3 then
+            error("The picture file is damaged", 0)
+        else
+            local lit, litMax, dst, dstMax
+            if kind == 1 then
+                if not fixedL then
+                    local l, d = {}, {}
+                    for i = 0, 287 do l[i + 1] = i < 144 and 8 or i < 256 and 9 or i < 280 and 7 or 8 end
+                    for i = 1, 30 do d[i] = 5 end
+                    fixedL, fixedLMax = tree(l, 288)
+                    fixedD, fixedDMax = tree(d, 30)
+                end
+                lit, litMax, dst, dstMax = fixedL, fixedLMax, fixedD, fixedDMax
+            else
+                local nl, nd, nc = take(5) + 257, take(5) + 1, take(4) + 4
+                local cl = {}
+                for i = 1, nc do cl[({ 17, 18, 19, 1, 9, 8, 10, 7, 11, 6, 12, 5, 13, 4, 14, 3, 15, 2, 16 })[i]] = take(3) end
+                local map, max = tree(cl, 19)
+                local lens = {}
+                while #lens < nl + nd do
+                    local s = symbol(map, max)
+                    if s < 16 then
+                        table.insert(lens, s)
+                    else
+                        local v = s == 16 and lens[#lens] or 0
+                        for _ = 1, s == 16 and 3 + take(2) or s == 17 and 3 + take(3) or 11 + take(7) do table.insert(lens, v) end
+                    end
+                end
+                lit, litMax = tree(lens, nl)
+                dst, dstMax = tree(table.move(lens, nl + 1, nl + nd, 1, {}), nd)
+            end
+            local steps = 0
+            while true do
+                local s = symbol(lit, litMax)
+                if s < 256 then
+                    if n < size then buffer.writeu8(out, n, s) end
+                    n += 1
+                elseif s == 256 then
+                    break
+                else
+                    local len = LEN_BASE[s - 256] + take(LEN_BITS[s - 256])
+                    local d = symbol(dst, dstMax) + 1
+                    local back = DIST_BASE[d] + take(DIST_BITS[d])
+                    if back > n then error("The picture file is damaged", 0) end
+                    len = math.min(len, size - n)
+                    if len <= back then
+                        if len > 0 then buffer.copy(out, n, out, n - back, len) end
+                    else
+                        for i = n, n + len - 1 do buffer.writeu8(out, i, buffer.readu8(out, i - back)) end
+                    end
+                    n += len
+                end
+                steps += 1
+                if n > size + 1000 then error("The picture file is damaged", 0) end
+                if steps % 5000 == 0 and os.clock() - clock > 0.03 then
+                    task.wait()
+                    clock = os.clock()
+                end
+            end
+        end
+    until last == 1 or n >= size
+    return out
+end
+
+-- PNG file -> sample(x, y) -> r, g, b, a (0-1), width, height
+local function decodePng(data)
+    if data:sub(1, 8) ~= "\137PNG\r\n\26\n" then error("That isn't a PNG picture", 0) end
+    local W, H, depth, kind, lace
+    local pal, alpha, packed, at = nil, nil, {}, 9
+    while at + 7 <= #data do
+        local len, name = string.unpack(">I4c4", data, at)
+        local from = at + 8
+        if name == "IHDR" then
+            W, H, depth, kind = string.unpack(">I4I4BB", data, from)
+            lace = data:byte(from + 12)
+        elseif name == "PLTE" then
+            pal = from
+        elseif name == "tRNS" then
+            alpha = data:sub(from, from + len - 1)
+        elseif name == "IDAT" then
+            table.insert(packed, data:sub(from, from + len - 1))
+        elseif name == "IEND" then
+            break
+        end
+        at = from + len + 4
+    end
+    if not W or W < 1 or H < 1 or #packed == 0 then error("The picture file is damaged", 0) end
+    if W * H > 4096 * 4096 then error("That picture is too big (" .. W .. "x" .. H .. ")", 0) end
+
+    local channels = ({ [0] = 1, [2] = 3, [3] = 1, [4] = 2, [6] = 4 })[kind]
+    if not channels then error("The picture file is damaged", 0) end
+    local passes = lace == 1 and { { 0, 0, 8, 8 }, { 4, 0, 8, 8 }, { 0, 4, 4, 8 }, { 2, 0, 4, 4 }, { 0, 2, 2, 4 }, { 1, 0, 2, 2 }, { 0, 1, 1, 2 } } or { { 0, 0, 1, 1 } }
+    local perPixel, size = channels * depth, 0
+    for _, p in passes do
+        p.w, p.h = math.max(0, math.ceil((W - p[1]) / p[3])), math.max(0, math.ceil((H - p[2]) / p[4]))
+        p.row = math.ceil(p.w * perPixel / 8)
+        if p.w > 0 then size += p.h * (p.row + 1) end
+    end
+    local raw = inflate(table.concat(packed), size)
+    local out, max = buffer.create(W * H * 4), 2 ^ depth - 1
+    local step, start, clock = math.max(1, perPixel // 8), 0, os.clock()
+    local keyR, keyG, keyB
+    if alpha and kind == 0 and #alpha >= 2 then keyR = string.unpack(">I2", alpha)
+    elseif alpha and kind == 2 and #alpha >= 6 then keyR, keyG, keyB = string.unpack(">I2I2I2", alpha) end
+
+    for _, p in passes do
+        if p.w > 0 then
+            for y = 0, p.h - 1 do
+                local filter, row = buffer.readu8(raw, start), start + 1
+                local above = y > 0 and row - p.row - 1 or nil
+                -- undo the row filter
+                if filter > 0 then
+                    for i = 0, p.row - 1 do
+                        local a = i >= step and buffer.readu8(raw, row + i - step) or 0
+                        local b = above and buffer.readu8(raw, above + i) or 0
+                        local add
+                        if filter == 1 then add = a
+                        elseif filter == 2 then add = b
+                        elseif filter == 3 then add = (a + b) // 2
+                        else
+                            local c = above and i >= step and buffer.readu8(raw, above + i - step) or 0
+                            local pa, pb, pc = math.abs(b - c), math.abs(a - c), math.abs(a + b - 2 * c)
+                            add = pa <= pb and pa <= pc and a or pb <= pc and b or c
+                        end
+                        buffer.writeu8(raw, row + i, (buffer.readu8(raw, row + i) + add) % 256)
+                    end
+                end
+                local function value(i) -- i-th number of this row
+                    if depth == 8 then return buffer.readu8(raw, row + i) end
+                    if depth == 16 then return buffer.readu8(raw, row + i * 2) * 256 + buffer.readu8(raw, row + i * 2 + 1) end
+                    local bit = i * depth
+                    return buffer.readu8(raw, row + bit // 8) // 2 ^ (8 - depth - bit % 8) % 2 ^ depth
+                end
+                local ty = p[2] + y * p[4]
+                for x = 0, p.w - 1 do
+                    local r, g, b, a = 0, 0, 0, 255
+                    if kind == 3 then
+                        local i = value(x)
+                        if pal then r, g, b = data:byte(pal + i * 3, pal + i * 3 + 2) end
+                        a = alpha and alpha:byte(i + 1) or 255
+                    else
+                        local i = x * channels
+                        r = value(i)
+                        if kind == 2 or kind == 6 then g, b = value(i + 1), value(i + 2) else g, b = r, r end
+                        if kind == 4 then a = value(i + 1) * 255 // max elseif kind == 6 then a = value(i + 3) * 255 // max end
+                        if keyR and r == keyR and (kind == 0 or g == keyG and b == keyB) then a = 0 end
+                        r, g, b = r * 255 // max, g * 255 // max, b * 255 // max
+                    end
+                    buffer.writeu32(out, (ty * W + p[1] + x * p[3]) * 4, r + g * 256 + b * 65536 + a * 16777216)
+                end
+                start = row + p.row
+                if os.clock() - clock > 0.03 then
+                    task.wait()
+                    clock = os.clock()
+                end
+            end
+        end
+    end
+    return function(x, y)
+        local o = (y * W + x) * 4
+        return buffer.readu8(out, o) / 255, buffer.readu8(out, o + 1) / 255, buffer.readu8(out, o + 2) / 255, buffer.readu8(out, o + 3) / 255
+    end, W, H
+end
+--PNG-END
+
 ---------------------------------------------------------------- image -> grid
+local function download(url)
+    local req = request or http_request or (syn and syn.request)
+    if req then
+        local ok, res = pcall(req, { Url = url, Method = "GET" })
+        if ok and type(res) == "table" and res.StatusCode == 200 and type(res.Body) == "string" and #res.Body > 0 then return res.Body end
+    end
+    local ok, res = pcall(function() return game:HttpGet(url) end)
+    return ok and type(res) == "string" and #res > 0 and res or nil
+end
+
+-- a picture from a web link. PNG is read directly, other kinds (JPG, WebP, GIF) are turned into PNG by the free service wsrv.nl
+local function openLink(url)
+    local data = download(url)
+    if data and data:sub(1, 4) == "\137PNG" then return decodePng(data) end
+    data = download("https://wsrv.nl/?w=512&h=512&fit=inside&output=png&url=" .. S.HttpService:UrlEncode(url))
+    if data and data:sub(1, 4) == "\137PNG" then return decodePng(data) end
+    error("That link doesn't lead to a picture I can read", 0)
+end
+
+-- Roblox's own preview picture of any asset: works when scripts aren't allowed to read the asset itself
+local function openThumbnail(id)
+    for try = 1, 4 do
+        local data = download(("https://thumbnails.roblox.com/v1/assets?assetIds=%d&size=420x420&format=Png&isCircular=false"):format(id))
+        local ok, res = pcall(function() return S.HttpService:JSONDecode(data) end)
+        local info = ok and type(res) == "table" and type(res.data) == "table" and res.data[1]
+        if not info then break end
+        if info.state == "Completed" and type(info.imageUrl) == "string" then
+            data = download(info.imageUrl)
+            if data then return decodePng(data) end
+            break
+        elseif info.state ~= "Pending" then
+            error("Roblox has no preview for it (" .. tostring(info.state) .. ")", 0)
+        end
+        task.wait(try)
+    end
+    error("Roblox's preview couldn't be loaded", 0)
+end
+
+local imageTries = 3
 local function openImage(imgId)
     local err
-    for try = 1, 3 do
+    for try = 1, imageTries do
         local ok, img = pcall(function() return S.AssetService:CreateEditableImageAsync(Content.fromAssetId(imgId)) end)
-        if ok and img then return img end
+        if ok and img then
+            imageTries = 3
+            return img
+        end
         err = ok and "Roblox returned no image" or img
-        task.wait(0.4 * try)
+        if try < imageTries then task.wait(0.4 * try) end
     end
+    imageTries = 1 -- it probably never works here, so don't wait for it again
     error(tostring(err), 0)
 end
 
@@ -264,8 +549,7 @@ end
 
 -- image grid: { image = true, n = n, [y * n + x + 1] = Color3 or nil when see-through }
 -- the picture keeps its own shape: wide or tall ones get empty space instead of being stretched
-local function readGrid(imgId, n)
-    local sample, W, H = openPixels(imgId)
+local function readGrid(n, sample, W, H)
     local g = { image = true, n = n }
     local w, h = n, n
     if W > H then h = math.max(1, math.round(n * H / W)) else w = math.max(1, math.round(n * W / H)) end
@@ -946,20 +1230,11 @@ local function part(parent, sz, cf, col, tr)
 end
 
 -- shows the merged blocks, so the preview is what gets built (and 128x128 lags far less)
-local function preview(blocks, imgId, n, b, solid)
+local function preview(blocks, b)
     local m = new("Model", { Name = "BluePrintLocal" })
-    if not upright and not solid then
-        part(m, Vector3.new(n, TH, n), b * CFrame.new(0, TH / 2, 0), PLATE).Name = "GrayPlate"
-    end
-    if blocks then
-        for i, k in blocks do
-            part(m, k.size, CFrame.new(k.center), k.color, 0.2)
-            if i % 500 == 0 then task.wait() end
-        end
-    else
-        local p = part(m, Vector3.new(n, TH, n), b * CFrame.new(0, TH * 1.5, 0), nil, 1)
-        local sg = new("SurfaceGui", { Face = Enum.NormalId.Top, SizingMode = Enum.SurfaceGuiSizingMode.FixedSize, CanvasSize = Vector2.new(n * 16, n * 16), LightInfluence = 0 }, p)
-        new("ImageLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Image = "rbxassetid://" .. imgId, ResampleMode = Enum.ResamplerMode.Pixelated }, sg)
+    for i, k in blocks do
+        part(m, k.size, CFrame.new(k.center), k.color, 0.2)
+        if i % 500 == 0 then task.wait() end
     end
     m.WorldPivot = b
     m.Parent = workspace
@@ -1842,61 +2117,64 @@ local function show()
     local blocks = makeBlocks(g, curN, lastBase)
     clear()
     lastGrid = g
-    preview(blocks, nil, curN, lastBase, g.D ~= nil)
+    preview(blocks, lastBase)
     local what = g.D and ("3D %dx%dx%d"):format(g.W, g.H, g.D) or ("%dx%d"):format(curN, curN)
     return ("%s, %d blocks, about %s."):format(what, #blocks, clockText(estimate(blocks))), note
 end
 
+-- reads whatever the ID box holds. Returns: grid, note, asset ID for the recent list
+local function read(text, n)
+    if text:lower():find("https?://") and not text:lower():find("roblox%.com") then
+        st("Downloading the picture...")
+        return readGrid(n, openLink(text:match("%S+")))
+    end
+    local id = tonumber(text:match("%d+") or "")
+    if not id then return nil end
+
+    st("Checking what this ID is...")
+    local kind, found = identify(id)
+    if kind == "parts" then
+        local g, rough = readParts(found, n)
+        return g, rough > 0 and "Locked mesh, so the shape is rough." or nil, id
+    end
+
+    st("Reading pixels...")
+    local ok, sample, W, H = pcall(openPixels, found)
+    if ok then return readGrid(n, sample, W, H), nil, id end
+    local why = tostring(sample)
+    if kind == "unknown" then
+        st("Not a readable image, trying it as a mesh...")
+        local tris = {}
+        if pcall(addMesh, tris, id, function(v) return v end, PLATE) then return voxelize(tris, {}, n), nil, id end
+    end
+    st("Using Roblox's preview picture...")
+    ok, sample, W, H = pcall(openThumbnail, id)
+    if ok then return readGrid(n, sample, W, H), nil, id end
+    warn("[BluePrint] can't read " .. id .. ": " .. why .. " / " .. tostring(sample))
+    error("Can't read this ID: " .. tostring(sample), 0)
+end
+
 local function import()
     if busy then return end
-    local id = tonumber(idBox.Text:match("%d+") or "")
-    if not id then return st("Type an ID first, or pick one in the Decals tab.", BAD) end
+    local text = idBox.Text
+    if not text:find("%d") and not text:find("://") then return st("Type an ID or a picture link first, or pick one in the Decals tab.", BAD) end
 
     busy = true
     local ok, err = pcall(function()
         local n = size
-        st("Checking what this ID is...")
-        local kind, found = identify(id)
-        local g, err, rough = nil, nil, 0
-
-        if kind ~= "parts" then
-            st("Reading pixels...")
-            local rok, res = pcall(readGrid, found, n)
-            if rok then g = res else err = res end
-            if not g and kind == "unknown" then
-                st("Not a readable image, trying it as a mesh...")
-                local tris = {}
-                if pcall(addMesh, tris, id, function(v) return v end, PLATE) then g = voxelize(tris, {}, n) end
-            end
-        else
-            g, rough = readParts(found, n)
-        end
-
-        local depth = g and g.D
-        local b = groundCFrame(n, depth)
+        local g, note, id = read(text, n)
+        local b = g and groundCFrame(n, g.D)
         if not b then return st("Your character isn't loaded yet.", BAD) end
-        clear()
-        curN = n
-        if g then
-            local empty = true
-            for k in g do
-                if type(k) == "number" then empty = false break end
-            end
-            if empty then
-                lastRaw, lastGrid, lastBase = nil, nil, nil
-                return st("That image is fully transparent.", BAD)
-            end
-            lastRaw, lastBase = g, b
-            addRecent(id)
-            local info, note = show()
-            if rough > 0 then note = "Locked mesh, so the shape is rough." end
-            st(("Preview ready: %s %sPress Auto Build."):format(info, note and note .. " " or ""), note and WARN or GOOD)
-        else
-            lastRaw, lastGrid, lastBase = nil, nil, nil
-            warn("[BluePrint] can't read " .. id .. ": " .. tostring(err))
-            if kind == "image" then preview(nil, found, n, b) end
-            st("Can't read this ID, so it can't be built: " .. tostring(err), WARN)
+        local empty = true
+        for k in g do
+            if type(k) == "number" then empty = false break end
         end
+        if empty then return st("That image is fully transparent.", BAD) end
+        curN, lastRaw, lastBase = n, g, b
+        if id then addRecent(id) end
+        local info, note2 = show()
+        note = note or note2
+        st(("Preview ready: %s %sPress Auto Build."):format(info, note and note .. " " or ""), note and WARN or GOOD)
     end)
     busy = false
     if not ok then st("Error: " .. tostring(err), BAD) end
@@ -1914,7 +2192,7 @@ local function importText()
         curN = size
         local blocks = makeBlocks(g, size, b)
         lastRaw, lastGrid, lastBase = nil, g, b
-        preview(blocks, nil, size, b, true)
+        preview(blocks, b)
         local skipped = #unknown > 0 and " Skipped: " .. table.concat(unknown, " ") .. "." or ""
         st(("Text ready: %d studs wide, %d blocks, about %s.%s Press Auto Build."):format(g.W, #blocks, clockText(estimate(blocks)), skipped), #unknown > 0 and WARN or GOOD)
     end)

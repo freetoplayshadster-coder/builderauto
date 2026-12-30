@@ -223,6 +223,7 @@ local function world(file, opt)
         AssetService = {
             CreateEditableImageAsync = function(_, id)
                 T.wait(0.2)
+                if opt.locked then error("no permission") end
                 local im = (opt.images or {})[id]
                 if not im then error("asset " .. tostring(id) .. " is not an image") end
                 return { Size = rb.Vector2.new(im.w, im.h), ReadPixelsBuffer = function() return im.buf end, Destroy = function() end }
@@ -240,7 +241,7 @@ local function world(file, opt)
         Instance = { new = instance }, Content = { fromAssetId = function(i) return i end },
         RaycastParams = { new = function() return {} end }, workspace = ws, gethui = function() return gui end, warn = function() end, print = function(...) files.printed = ... if opt.dbg then print(...) end end, setclipboard = function(m) files.clip = m end,
         readfile = function(f) return files[f] or error("no file") end, writefile = function(f, t) files[f] = t end,
-        game = { GetService = function(_, n) return services[n] end, GetObjects = function(_, u) return opt.objects and opt.objects(u, instance) or {} end, HttpGet = function() error("offline") end } }
+        game = { GetService = function(_, n) return services[n] end, GetObjects = function(_, u) return opt.objects and opt.objects(u, instance) or {} end, HttpGet = function(_, u) T.wait(0.1) return opt.web and opt.web(u) or error("offline") end } }
     local src = fs.readFile(file) .. [[
 
 return { C = C, toBlocks = toBlocks, voxBlocks = voxBlocks, simplify = simplify, cut = cutBackground, estimate = estimate, text = textGrid,
