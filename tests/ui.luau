@@ -288,7 +288,7 @@ test("shapes", {}, function(W, ui)
     local at = W.api.state().base.Position
     local tallest = 0
     for _, k in W.raw(W.api.state().model).kids do
-        if k.CFrame.Position.Z > at.Z + 4 then tallest = math.max(tallest, k.CFrame.Position.Y + k.Size.Y / 2) end
+        if k.CFrame.Position.Z + k.Size.Z / 2 > at.Z + 7 then tallest = math.max(tallest, k.CFrame.Position.Y + k.Size.Y / 2) end
     end
     ok("stairs start near you", tallest > 0 and tallest < 8, tallest)
     for _, name in { "Ball", "Star", "Stairs", "Tree", "Spiral" } do
@@ -302,6 +302,50 @@ test("shapes", {}, function(W, ui)
         W.press(ui.undo) W.press(ui.undo)
         ok(name .. " undone", count(W) == 0)
     end
+end)
+
+-- every cell that must be there is built once in its own color, and blocks only stick into hidden cells
+local function covers(W, g)
+    local blocks = W.api.voxBlocks(g, CF.new(0, 0, 0))
+    local got, twice = {}, 0
+    for _, k in blocks do
+        local lo = k.center - k.size / 2
+        for x = lo.X, lo.X + k.size.X - 1 do for y = lo.Y, lo.Y + k.size.Y - 1 do for z = lo.Z, lo.Z + k.size.Z - 1 do
+            local i = (y * g.D + (g.D // 2 - z - 1)) * g.W + (g.W // 2 - x - 1) + 1
+            if got[i] then twice += 1 end
+            got[i] = k.color
+        end end end
+    end
+    local missing, outside = 0, 0
+    for i, c in g do
+        if type(i) == "number" and (not got[i] or math.abs(got[i].R - c.R) + math.abs(got[i].G - c.G) + math.abs(got[i].B - c.B) > .2) then missing += 1 end
+    end
+    for i in got do if not g[i] and not (g.free and g.free[i]) then outside += 1 end end
+    return missing == 0 and outside == 0 and twice == 0, `missing {missing} outside {outside} twice {twice}`, #blocks
+end
+test("no gaps in shapes and meshes", {}, function(W, ui)
+    for _, s in W.api.SHAPES do
+        for _, n in { 8, 20, 33 } do
+            local good, why = covers(W, W.api.shapeGrid(s, n, C3.new(1, 0, 0)))
+            ok(s[1] .. " " .. n, good, why)
+        end
+    end
+    -- a closed box with a different color on every side, as a mesh
+    local tris = {}
+    local function quad(a, b, c, d, col) table.insert(tris, { a = a, b = b, c = c, color = col }) table.insert(tris, { a = a, b = c, c = d, color = col }) end
+    local p = {}
+    for i = 0, 7 do p[i] = V3.new(i % 2, i // 2 % 2, i // 4) end
+    quad(p[0], p[1], p[3], p[2], C3.new(1, 0, 0)) quad(p[4], p[5], p[7], p[6], C3.new(0, 1, 0))
+    quad(p[0], p[2], p[6], p[4], C3.new(0, 0, 1)) quad(p[1], p[3], p[7], p[5], C3.new(1, 1, 0))
+    quad(p[0], p[1], p[5], p[4], C3.new(0, 1, 1)) quad(p[2], p[3], p[7], p[6], C3.new(1, 0, 1))
+    local g = W.api.voxelize(tris, {}, 12)
+    local inside = 0
+    for _ in g.free do inside += 1 end
+    ok("mesh is hollow inside", inside == 1000, inside)
+    ok("mesh covered", covers(W, g))
+    table.remove(tris) table.remove(tris) -- open at the top: now you can look in
+    g = W.api.voxelize(tris, {}, 12)
+    ok("open mesh has no hidden cells", next(g.free) == nil)
 end)
 
 -- what the player sees: rows of # and ., for each way they can look

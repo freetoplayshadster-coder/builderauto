@@ -264,7 +264,7 @@ local function world(file, opt)
         game = { GetService = function(_, n) return services[n] end, GetObjects = function(_, u) return opt.objects and opt.objects(u, instance) or {} end, HttpGet = function(_, u) T.wait(0.1) return opt.web and opt.web(u) or error("offline") end } }
     local src = fs.readFile(file) .. [[
 
-return { C = C, toBlocks = toBlocks, makeBlocks = makeBlocks, voxBlocks = voxBlocks, simplify = simplify, cut = cutBackground, estimate = estimate, text = textGrid, SHAPES = SHAPES, shapeGrid = shapeGrid,
+return { C = C, toBlocks = toBlocks, makeBlocks = makeBlocks, voxBlocks = voxBlocks, voxelize = voxelize, simplify = simplify, cut = cutBackground, estimate = estimate, text = textGrid, SHAPES = SHAPES, shapeGrid = shapeGrid,
     report = function() return report end, learned = learned, run = runBuild, remove = runRemove, stop = function(v) stop = v end, up = function(v) upright = v end,
     state = function() return { busy = busy, status = statusL.Text, grid = lastGrid, base = lastBase, model = model, size = size, n = curN, raw = lastRaw } end,
     ui = { id = idBox, text = textBox, sizes = sizes, sizeBox = sizeBox, import = importB, auto = autoB, stop = stopB, undo = undoB, move = moveB, clear = clearB,

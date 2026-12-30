@@ -896,7 +896,34 @@ local function voxelize(tris, points, n)
         if y % 8 == 7 then task.wait() end
     end
     for i, col in fill do vox[i] = col end
-    for i = 1, W * H * D do if vox[i] then vox.n += 1 end end
+    -- walk through the empty cells from the outside: empty cells that can't be reached are inside, so nobody sees them
+    local outside, queue = {}, {}
+    local function visit(i)
+        if not outside[i] and not vox[i] then
+            outside[i] = true
+            queue[#queue + 1] = i
+        end
+    end
+    for y = 0, H - 1 do for z = 0, D - 1 do for x = 0, W - 1 do
+        if x == 0 or y == 0 or z == 0 or x == W - 1 or y == H - 1 or z == D - 1 then visit((y * D + z) * W + x + 1) end
+    end end end
+    local done = 0
+    while #queue > 0 do
+        local i = table.remove(queue) - 1
+        local x, z, y = i % W, i // W % D, i // (W * D)
+        if x > 0 then visit(i) end
+        if x < W - 1 then visit(i + 2) end
+        if z > 0 then visit(i + 1 - W) end
+        if z < D - 1 then visit(i + 1 + W) end
+        if y > 0 then visit(i + 1 - W * D) end
+        if y < H - 1 then visit(i + 1 + W * D) end
+        done += 1
+        if done % 60000 == 0 then task.wait() end
+    end
+    vox.free = {}
+    for i = 1, W * H * D do
+        if vox[i] then vox.n += 1 elseif not outside[i] then vox.free[i] = true end
+    end
     return vox
 end
 
@@ -911,23 +938,61 @@ local function voxBlocks(vox, b)
             colors[key] = colors[key] or Color3.fromRGB(cr, cg, cb)
         end
     end
-    local function id(x, y, z) return (y * D + z) * W + x + 1 end
-    local function same(key, x0, x1, y0, y1, z0, z1)
-        for y = y0, y1 do for z = z0, z1 do for x = x0, x1 do
-            if keys[id(x, y, z)] ~= key then return false end
-        end end end
-        return true
+    local free = vox.free and table.clone(vox.free) or {} -- cells inside, where nobody can see what's there
+    local rowUp, layerUp = W, W * D
+    -- is this slab usable for a block with this color? Second result: does it hold any cell that must be built
+    local function slab(key, from, stepA, a, stepB, b2)
+        local needed = false
+        for i = 0, a - 1 do
+            local at = from + i * stepA
+            for _ = 1, b2 do
+                local k = keys[at]
+                if k == key then needed = true elseif k ~= nil or not free[at] then return false end
+                at += stepB
+            end
+        end
+        return true, needed
+    end
+    local ORDERS = { { 1, 2, 3 }, { 1, 3, 2 }, { 2, 1, 3 }, { 2, 3, 1 }, { 3, 1, 2 }, { 3, 2, 1 } } -- 1 = x, 2 = z, 3 = y
+    local STEP = { 1, rowUp, layerUp }
+    -- the block that covers the most cells per action, growing from this cell. Returns its size in x, z, y
+    local function grow(key, from, room)
+        local best, bw, bd, bh = -1, 1, 1, 1
+        for _, order in ORDERS do
+            local dims = { 1, 1, 1 }
+            for _, axis in order do
+                local o1, o2 = axis % 3 + 1, (axis + 1) % 3 + 1
+                local last = 1
+                for n = 1, math.min(max, room[axis]) - 1 do
+                    local good, needed = slab(key, from + n * STEP[axis], STEP[o1], dims[o1], STEP[o2], dims[o2])
+                    if not good then break end
+                    if needed then last = n + 1 end -- hidden cells only count when something visible comes after them
+                end
+                dims[axis] = last
+            end
+            local w, d, h = dims[1], dims[2], dims[3]
+            local covers = 0
+            for y = 0, h - 1 do for z = 0, d - 1 do
+                local at = from + y * layerUp + z * rowUp
+                for x = at, at + w - 1 do if keys[x] == key then covers += 1 end end
+            end end
+            local score = covers / (w + d + h + 1) -- place + paint + resizes, and a bit for the block itself
+            if score > best + 1e-6 then best, bw, bd, bh = score, w, d, h end
+        end
+        return bw, bd, bh
     end
     local out, turned = {}, math.abs(b.LookVector.X) > 0.5
     local function snap(v) return math.round(v * 2) / 2 end
     for y = 0, H - 1 do for z = 0, D - 1 do for x = 0, W - 1 do
-        local key = keys[id(x, y, z)]
+        local from = (y * D + z) * W + x + 1
+        local key = keys[from]
         if key then
-            local w, h, d = 1, 1, 1
-            while w < max and x + w < W and same(key, x + w, x + w, y, y, z, z) do w += 1 end
-            while d < max and z + d < D and same(key, x, x + w - 1, y, y, z + d, z + d) do d += 1 end
-            while h < max and y + h < H and same(key, x, x + w - 1, y + h, y + h, z, z + d - 1) do h += 1 end
-            for yy = y, y + h - 1 do for zz = z, z + d - 1 do for xx = x, x + w - 1 do keys[id(xx, yy, zz)] = nil end end end
+            local w, d, h = grow(key, from, { W - x, D - z, H - y })
+            for yy = 0, h - 1 do for zz = 0, d - 1 do
+                local at = from + yy * layerUp + zz * rowUp
+                for xx = at, at + w - 1 do keys[xx], free[xx] = nil, nil end
+            end end
+            if #out % 200 == 199 then task.wait() end
             local sz = Vector3.new(turned and d or w, h, turned and w or d)
             -- half turn around Y so the front looks at you
             local p = (b * CFrame.new(W // 2 - (x + w / 2), y + h / 2, D // 2 - (z + d / 2))).Position
@@ -1271,7 +1336,7 @@ SHAPES = {
 function shapeGrid(shape, n, color)
     local function dim(k) return math.max(1, math.round(n * k)) end
     local W, H, D, inside = dim(shape[2]), dim(shape[3]), dim(shape[4]), shape[5]
-    local all, vox = {}, { W = W, H = H, D = D, n = 0, snap = 1 }
+    local all, vox = {}, { W = W, H = H, D = D, n = 0, snap = 1, free = {} }
     for y = 0, H - 1 do
         for z = 0, D - 1 do
             for x = 0, W - 1 do
@@ -1286,7 +1351,9 @@ function shapeGrid(shape, n, color)
         local x, y, z = (i - 1) % W, (i - 1) // (W * D), (i - 1) // W % D
         local hidden = x > 0 and y > 0 and z > 0 and x < W - 1 and y < H - 1 and z < D - 1
             and all[i - 1] and all[i + 1] and all[i - W] and all[i + W] and all[i - W * D] and all[i + W * D]
-        if not hidden then
+        if hidden then
+            vox.free[i] = true
+        else
             local c = typeof(v) == "Color3" and v or color
             if type(c) == "function" then c = Color3.fromHSV(y * 12 // H / 13, 0.8, 1) end -- rainbow: 12 bands
             vox[i] = c
