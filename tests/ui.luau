@@ -169,6 +169,8 @@ local function web(url)
         if id == "12" and #asked < 3 then return '{"data":[{"targetId":12,"state":"Pending","imageUrl":""}]}' end
         return '{"data":[{"targetId":11,"state":"Completed","imageUrl":"https://tr.rbxcdn.com/pic"}]}'
     elseif url == "https://tr.rbxcdn.com/pic" or url == "https://site.com/a.png" then return png
+    elseif url == "https://site.com/huge.png" then return png:sub(1, 16) .. string.pack(">I4I4", 6000, 4000) .. png:sub(25)
+    elseif url:find("^https://wsrv.nl/") and url:find("huge.png", 1, true) then return png
     elseif url == "https://site.com/b.jpg" then return "\255\216\255 jpg"
     elseif url:find("^https://wsrv.nl/") and url:find("b.jpg", 1, true) then return png
     elseif url == "https://site.com/page" then return "<html>" end
@@ -187,6 +189,8 @@ test("locked decals and links", { locked = true, web = web }, function(W, ui)
     asked = {}
     ok("jpg link", W.import("https://site.com/b.jpg"):find("Preview ready"), W.api.state().status)
     ok("jpg went through the converter", #asked == 2 and asked[2]:find("wsrv"))
+    asked = {}
+    ok("huge png goes through the converter", W.import("https://site.com/huge.png"):find("Preview ready") and #asked == 2 and asked[2]:find("wsrv"), W.api.state().status)
     ok("page link", W.import("https://site.com/page"):find("doesn't lead to a picture"), W.api.state().status)
     asked = {}
     ok("roblox link is an ID", W.import("https://create.roblox.com/store/asset/11/Name"):find("Preview ready") and asked[1]:find("assetIds=11"), W.api.state().status)

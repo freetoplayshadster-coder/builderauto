@@ -556,10 +556,13 @@ end
 -- a picture (or a build code, as text) from a web link. PNG is read directly, other kinds (JPG, WebP, GIF) are turned into PNG by the free service wsrv.nl
 function openLink(url)
     local data = download(url)
-    if data and data:sub(1, 4) == "\137PNG" then return decodePng(data) end
+    local png = data and #data > 24 and data:sub(1, 4) == "\137PNG" and data
+    -- decoding a huge picture here takes too long, so let the service shrink it first
+    if png and string.unpack(">I4", png, 17) * string.unpack(">I4", png, 21) <= 2250000 then return decodePng(png) end
     if data and data:sub(1, 200):find("BP1:", 1, true) then return data end -- a shared build
     data = download("https://wsrv.nl/?w=512&h=512&fit=inside&output=png&url=" .. S.HttpService:UrlEncode(url))
     if data and data:sub(1, 4) == "\137PNG" then return decodePng(data) end
+    if png then return decodePng(png) end
     error("That link doesn't lead to a picture I can read", 0)
 end
 
@@ -3068,7 +3071,7 @@ local function makeShape(shape, at)
 end
 for i, shape in SHAPES do
     local b = btn(shape[1], BG, shapeList)
-    b.TextSize, b.LayoutOrder = 10, i
+    b.TextSize, b.LayoutOrder = 10, i > 16 and i - 100 or i -- ready-made builds first
     b.Activated:Connect(function()
         makeShape(shape)
     end)
@@ -3296,7 +3299,7 @@ end)
 thickB.Activated:Connect(function()
     if busy then return end
     setThick(thick == 0 and 1 or thick >= 8 and 0 or thick * 2) -- 1, 2, 4, 8, relief
-    if lastRaw and (lastGrid.image or lastGrid.relief) then return relook() end
+    if lastRaw and lastGrid and (lastGrid.image or lastGrid.relief) then return relook() end
     save()
     if model and lastGrid and lastGrid.text then
         guarded(function()
