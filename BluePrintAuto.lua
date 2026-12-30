@@ -142,29 +142,52 @@ local textBox = round(new("TextBox", {
     TextWrapped = true, ClearTextOnFocus = false, LayoutOrder = nxt(),
 }, body), 6)
 
-local colorRow, textColor, swatches = row(), nil, {}
-local function rainbow(i) return Color3.fromHSV(i * 0.13 % 1, 0.8, 1) end -- i = letter number
-colorRow.Size = UDim2.new(1, 0, 0, 16)
-local first
-local function pickColor(ring, col)
-    textColor = col
-    for s in swatches do s.Color, s.Thickness = s == ring and ACCENT or Color3.fromRGB(90, 90, 105), s == ring and 2 or 1 end
-end
-for i, c in { { 255, 255, 255 }, { 20, 20, 20 }, { 230, 50, 50 }, { 255, 140, 30 }, { 255, 215, 50 }, { 60, 190, 80 }, { 50, 120, 255 }, { 170, 70, 230 }, "rainbow" } do
-    local col = c == "rainbow" and rainbow or Color3.fromRGB(c[1], c[2], c[3])
-    local b = btn("", c == "rainbow" and Color3.new(1, 1, 1) or col, colorRow)
-    if c == "rainbow" then
-        local stops = {}
-        for k = 0, 6 do stops[k + 1] = ColorSequenceKeypoint.new(k / 6, Color3.fromHSV(k / 6 % 1, 0.8, 1)) end
-        new("UIGradient", { Color = ColorSequence.new(stops) }, b)
+-- textColor: a Color3, a function(letterNumber) for rainbow, or "picture"
+local colorRow, colorRow2, textColor, onColor = row(), row(), nil, nil
+local function rainbow(i) return Color3.fromHSV(i * 0.13 % 1, 0.8, 1) end
+local hexBox, pictureB
+do
+    colorRow.Size, colorRow2.Size = UDim2.new(1, 0, 0, 16), UDim2.new(1, 0, 0, 18)
+    local swatches = {}
+    local function pick(ring, col)
+        textColor = col
+        for s in swatches do s.Color, s.Thickness = s == ring and ACCENT or Color3.fromRGB(90, 90, 105), s == ring and 2 or 1 end
+        if onColor then onColor() end
     end
-    b.Size = UDim2.fromOffset(14, 14)
-    local ring = new("UIStroke", { ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b)
-    swatches[ring] = true
-    b.Activated:Connect(function() pickColor(ring, col) end)
-    if i == 1 then first = ring end
+    local function ringed(o)
+        local ring = new("UIStroke", { ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, o)
+        swatches[ring] = true
+        return ring
+    end
+    local function swatch(col, parent, size)
+        local b = btn("", type(col) == "function" and Color3.new(1, 1, 1) or col, parent)
+        b.Size = UDim2.fromOffset(size, size)
+        local ring = ringed(b)
+        b.Activated:Connect(function() pick(ring, col) end)
+        return b, ring
+    end
+    local _, first = swatch(Color3.new(1, 1, 1), colorRow, 14)
+    for _, c in { { 20, 20, 20 }, { 230, 50, 50 }, { 255, 140, 30 }, { 255, 215, 50 }, { 60, 190, 80 }, { 50, 120, 255 }, { 170, 70, 230 } } do swatch(Color3.fromRGB(c[1], c[2], c[3]), colorRow, 14) end
+    local stops = {}
+    for k = 0, 6 do stops[k + 1] = ColorSequenceKeypoint.new(k / 6, Color3.fromHSV(k / 6 % 1, 0.8, 1)) end
+    new("UIGradient", { Color = ColorSequence.new(stops) }, (swatch(rainbow, colorRow, 14)))
+    for _, c in { { 255, 150, 200 }, { 120, 80, 45 }, { 130, 130, 135 } } do swatch(Color3.fromRGB(c[1], c[2], c[3]), colorRow2, 14) end
+    hexBox = round(new("TextBox", {
+        Size = UDim2.new(0, 52, 1, 0), BackgroundColor3 = PANEL, BorderSizePixel = 0, Text = "", PlaceholderText = "#ff8800",
+        PlaceholderColor3 = Color3.fromRGB(140, 140, 155), TextColor3 = TEXT, Font = Enum.Font.Gotham, TextSize = 10, ClearTextOnFocus = false, LayoutOrder = nxt(),
+    }, colorRow2), 5)
+    local hexRing = ringed(hexBox)
+    hexBox.FocusLost:Connect(function()
+        local h = hexBox.Text:match("%x+")
+        if h and #h == 3 then h = h:gsub("%x", "%0%0") end -- #f80 = #ff8800
+        if h and #h == 6 then pick(hexRing, Color3.fromRGB(tonumber(h:sub(1, 2), 16), tonumber(h:sub(3, 4), 16), tonumber(h:sub(5, 6), 16))) end
+    end)
+    pictureB = btn("My picture", PANEL, colorRow2)
+    pictureB.Size, pictureB.TextSize = UDim2.new(0, 58, 1, 0), 9
+    local pictureRing = ringed(pictureB)
+    pictureB.Activated:Connect(function() pick(pictureRing, "picture") end)
+    pick(first, Color3.new(1, 1, 1))
 end
-pickColor(first, Color3.new(1, 1, 1))
 
 local function scroller(height)
     return round(new("ScrollingFrame", {
@@ -208,7 +231,7 @@ local importB = btn("1. Import (preview)", Color3.fromRGB(60, 160, 100), body)
 r = row()
 local buildRow = r
 local autoB, stopB = btn("2. Auto Build", Color3.fromRGB(200, 120, 40), r, true), btn("Stop", Color3.fromRGB(170, 60, 60), r, true)
-local moveRow, moveB, clearB, undoB = buttons({ "Move", "Clear", "Undo" })
+local moveRow, moveB, clearB, undoB, guardB = buttons({ "Move", "Clear", "Undo", "Guard" }, 10)
 local nudgeRow, rotateB, upB, downB = buttons({ "Rotate", "Up", "Down" })
 local slideRow, leftB, rightB, farB, nearB = buttons({ "Left", "Right", "Away", "Near" }, 10)
 local bar = round(new("Frame", { Size = UDim2.new(1, 0, 0, 6), BackgroundColor3 = PANEL, BorderSizePixel = 0, Visible = false, LayoutOrder = nxt() }, body), 3)
@@ -238,7 +261,7 @@ local function setTab(name)
     for n, t in tabs do t.BackgroundColor3 = n == name and ACCENT or PANEL end
     local id, text, shapes, decals, saves = name == "ID", name == "Text", name == "Shapes", name == "Decals", name == "Saves"
     for o, visible in {
-        [idBox] = id, [textBox] = text, [colorRow] = text or shapes, [shapeList] = shapes,
+        [idBox] = id, [textBox] = text, [colorRow] = text or shapes, [colorRow2] = text or shapes, [shapeList] = shapes,
         [refreshB] = decals, [list] = decals, [saveBox] = saves, [saveB] = saves, [saveList] = saves, [wipeB] = saves,
         [sizeRow] = id or text or shapes, [sizeBox] = id or shapes, [dirB] = id or text, [lookRow] = id, [thickRow] = id or text, [styleB] = id, [boardB] = text,
         [importB] = id or text, [dirB.Parent] = not decals, [buildRow] = not decals, [moveRow] = not decals, [nudgeRow] = not decals, [slideRow] = not decals,
@@ -1436,6 +1459,37 @@ local function keepPlan(blocks)
 end
 
 ---------------------------------------------------------------- grid -> blocks
+-- fills text or a shape with the last picture, as if it was projected on the front
+local picture -- the last picture grid, after Detail, BG and Style
+local function wrap(g)
+    if not picture then error("Import a picture on the ID tab first, then come back", 0) end
+    local n, l, r, t, b = picture.n, math.huge, -1, math.huge, -1
+    for i in picture do
+        if type(i) == "number" then
+            local x, y = (i - 1) % n, (i - 1) // n
+            l, r, t, b = math.min(l, x), math.max(r, x), math.min(t, y), math.max(b, y)
+        end
+    end
+    local flat = g.H == 1
+    local rows = flat and g.D or g.H
+    -- the whole width and height is covered without stretching the picture
+    local pw, ph = r - l + 1, b - t + 1
+    local k = math.min(pw / g.W, ph / rows)
+    local x0, y0 = l + (pw - g.W * k) / 2, t + (ph - rows * k) / 2
+    local out = table.clone(g)
+    out.snap = 1 -- the colors were already rounded by Detail
+    for i in g do
+        if type(i) == "number" then
+            local x, y = (i - 1) % g.W, flat and (i - 1) // g.W or (i - 1) // (g.W * g.D)
+            -- grids run from right to left and from bottom to top
+            local px = math.clamp(math.floor(x0 + (g.W - x - 0.5) * k), 0, n - 1)
+            local py = math.clamp(math.floor(y0 + (rows - y - 0.5) * k), 0, n - 1)
+            out[i] = picture[py * n + px + 1] or Color3.new(1, 1, 1)
+        end
+    end
+    return out
+end
+
 local thick = 1 -- studs, for pictures and text
 
 -- a board behind (between) the letters, one stud bigger on every side
@@ -1562,8 +1616,9 @@ local function preview(blocks, b)
 end
 
 ---------------------------------------------------------------- build engine
+local guard = false
 --ENGINE-START
-local alive, report, learned, rememberServer, estimate, runBuild, runRemove
+local alive, report, learned, rememberServer, estimate, runBuild, runRemove, damage
 do
 local TOOLS = { "Build", "Shape", "Paint" }
 local ours = setmetatable({}, { __mode = "k" }) -- bricks this script resized, only these may be deleted
@@ -2334,6 +2389,25 @@ function runBuild(blocks, onStatus, mine)
 
 end
 
+-- how many of these blocks are gone or changed (only looks, builds nothing)
+function damage(blocks)
+    local at, n = {}, 0
+    local bricks = workspace:FindFirstChild("Bricks")
+    for _, o in bricks and bricks:GetDescendants() or {} do
+        if o:IsA("BasePart") and o.Parent and o.Parent.Name == LP.Name then
+            local p = o.Position
+            at[math.floor(p.X * 2 + 0.5) .. "," .. math.floor(p.Y * 2 + 0.5) .. "," .. math.floor(p.Z * 2 + 0.5)] = o
+        end
+    end
+    for _, k in blocks do
+        local p = k.corner - Vector3.new(0.5, 0.5, 0.5) + k.size / 2
+        local o = at[math.floor(p.X * 2 + 0.5) .. "," .. math.floor(p.Y * 2 + 0.5) .. "," .. math.floor(p.Z * 2 + 0.5)]
+        local c = o and o.Color
+        if not o or (o.Size - k.size).Magnitude > 0.1 or math.abs(c.R - k.color.R) + math.abs(c.G - k.color.G) + math.abs(c.B - k.color.B) >= 0.05 then n += 1 end
+    end
+    return n
+end
+
 -- deletes bricks from a set made by runBuild. returns: removed, left
 function runRemove(mine, onStatus)
     if not getTool("Delete") then error("You need the Delete tool for this", 0) end
@@ -2414,6 +2488,27 @@ local function job(fn)
     end)
 end
 
+-- Guard: keeps looking at the finished build and repairs it when blocks disappear or change, until Stop
+local function watch(blocks, mine)
+    local repaired = 0
+    while not stop and guard and gui.Parent do
+        bar.Visible = false
+        st(("Guarding your build (%d repaired). Press Stop or Guard to end."):format(repaired), GOOD)
+        local deadline = os.clock() + 3
+        while os.clock() < deadline and not stop and guard do task.wait(0.1) end
+        if stop or not guard then break end
+        local n = damage(blocks)
+        if n > 0 and alive() then
+            home, bar.Visible = myCFrame() or home, true
+            local _, failed = runBuild(blocks, progress, mine)
+            goBack()
+            repaired += math.max(0, n - failed)
+            if failed > 0 and not stop then task.wait(5) end -- somebody may be standing in the way
+        end
+    end
+    st(("Stopped guarding, %d blocks were repaired."):format(repaired))
+end
+
 function auto()
     if busy then return end
     if not lastGrid then return st("Press Import first so there is a preview to build.", WARN) end
@@ -2444,6 +2539,7 @@ function auto()
             else
                 st(("Built %d, failed %d: %s. Press Auto Build to retry."):format(done, failed, why or "unknown"), WARN)
             end
+            if allGood and guard then watch(blocks, this.mine) end
         end)
         if allGood or not gui.Parent then
             clear()
@@ -2552,7 +2648,7 @@ local function show()
     local g, note = applyLooks(lastRaw)
     local blocks = makeBlocks(g, curN, lastBase)
     clear()
-    lastGrid = g
+    lastGrid, picture = g, g.image and g or picture
     preview(blocks, lastBase)
     local what = g.D and ("3D %dx%dx%d"):format(g.W, g.H, g.D) or ("%dx%d"):format(curN, curN)
     return ("%s, %d blocks, about %s."):format(what, #blocks, clockText(estimate(blocks))), note
@@ -2637,27 +2733,39 @@ local function guarded(fn)
     if not ok then st("Error: " .. tostring(err), BAD) end
 end
 
-local function importText()
+-- at: where to put it, nil for in front of you
+local function importText(at)
     guarded(function()
-        local g, unknown = textGrid(textBox.Text, textColor, math.max(1, size // 16), not upright)
+        local g, unknown = textGrid(textBox.Text, textColor == "picture" and Color3.new(1, 1, 1) or textColor, math.max(1, size // 16), not upright)
         if not g then return st("Type some text first.", BAD) end
+        if textColor == "picture" then g = wrap(g) end
         if BOARDS[board][2] then g = addBoard(g, BOARDS[board][2]) end
-        local info = showGrid(g, size)
+        local info = showGrid(g, size, at)
         local skipped = #unknown > 0 and " Skipped: " .. table.concat(unknown, " ") .. "." or ""
         st(("Text ready: %d studs wide, %s%s Press Auto Build."):format(g.W, info, skipped), #unknown > 0 and WARN or GOOD)
     end)
 end
 
+local function makeShape(shape, at)
+    guarded(function()
+        st("Making the shape...")
+        local g = shapeGrid(shape, at and curN or size, textColor == "picture" and Color3.new(1, 1, 1) or textColor)
+        if textColor == "picture" then g = wrap(g) end
+        g.shape = shape
+        st(("%s ready: %dx%dx%d, %s Press Auto Build."):format(shape[1], g.W, g.H, g.D, showGrid(g, at and curN or size, at)), GOOD)
+    end)
+end
 for i, shape in SHAPES do
     local b = btn(shape[1], BG, shapeList)
     b.TextSize, b.LayoutOrder = 10, i
     b.Activated:Connect(function()
-        guarded(function()
-            st("Making the shape...")
-            local g = shapeGrid(shape, size, textColor)
-            st(("%s ready: %dx%dx%d, %s Press Auto Build."):format(shape[1], g.W, g.H, g.D, showGrid(g, size)), GOOD)
-        end)
+        makeShape(shape)
     end)
+end
+-- another color: redraw what is there, in the same place
+onColor = function()
+    if busy or not model or not lastGrid then return end
+    if lastGrid.text then importText(lastBase) elseif lastGrid.shape then makeShape(lastGrid.shape, lastBase) end
 end
 
 local SAVES = "BluePrintSaves.json"
@@ -2862,7 +2970,7 @@ boardB.Activated:Connect(function()
     if busy then return end
     setBoard(board % #BOARDS + 1)
     save()
-    if model and lastGrid and lastGrid.text then importText() end
+    if model and lastGrid and lastGrid.text then importText(lastBase) end
 end)
 thickB.Activated:Connect(function()
     if busy then return end
@@ -2892,10 +3000,15 @@ dirB.Activated:Connect(function()
     st("Direction changed. Press Import again.")
 end)
 
-importB.Activated:Connect(function() if tab == "Text" then importText() else import() end end)
+importB.Activated:Connect(function() if tab == "Text" then importText(nil) else import() end end)
 autoB.Activated:Connect(auto)
 stopB.Activated:Connect(halt)
 undoB.Activated:Connect(undo)
+guardB.Activated:Connect(function()
+    guard = not guard
+    guardB.BackgroundColor3 = guard and ACCENT or PANEL
+    if not busy then st(guard and "Guard on: after Auto Build the build is watched and repaired until you press Stop." or "Guard off.") end
+end)
 wipeB.Activated:Connect(wipe)
 
 moveB.Activated:Connect(function()

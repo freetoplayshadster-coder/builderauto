@@ -28,6 +28,10 @@ local images = {
     end),
     [4] = picture(64, 64, function() return 0, 0, 0, 0 end),
     [5] = picture(100, 300, photo),
+    [6] = picture(64, 64, function(u, v)
+        if v < .2 then return 40, 200, 60 elseif u < .5 then return 220, 30, 30 end
+        return 40, 60, 220
+    end),
 }
 local function count(W) local n = 0 for b in W.all do n += b.SSize.X * b.SSize.Y * b.SSize.Z end return n end
 local function cellsOf(g) local n = 0 for k in g do if type(k) == "number" then n += 1 end end return n end
@@ -397,6 +401,70 @@ test("thick and style", {}, function(W, ui)
     local near, far = -math.huge, math.huge
     for b in W.all do near = math.max(near, b.SPos.Z + b.SSize.Z / 2) far = math.min(far, b.SPos.Z - b.SSize.Z / 2) end
     ok("thick text", s:find("^Done") and near - far == 4, `{near} {far} {s}`)
+end)
+
+test("colors and pictures on shapes", {}, function(W, ui)
+    W.press(ui.tabs.Shapes)
+    W.press(ui.picture)
+    ok("needs a picture first", W.press(child(ui.shapes, "Ball")):find("Import a picture"), W.api.state().status)
+    ui.hex.Text = "#f80"
+    W.press(ui.hex, "FocusLost")
+    W.press(child(ui.shapes, "Ball"))
+    local c = select(2, next(W.raw(W.api.state().model).kids)).Color
+    ok("own color", math.abs(c.R - 1) < .02 and math.abs(c.G - 136 / 255) < .02 and c.B < .02, c)
+    W.press(ui.tabs.ID) W.press(ui.sizes[32]) W.import(3)
+    W.press(ui.tabs.Shapes) W.press(child(ui.shapes, "Ball"))
+    W.press(ui.right) W.press(ui.right)
+    local at = W.api.state().base.Position
+    W.press(ui.picture)
+    local s, g = W.api.state(), W.api.state().grid
+    ok("redrawn in the same place", s.base.Position == at and s.status:find("Ball ready"), s.status)
+    local red, white = 0, 0
+    for i, v in g do if type(i) == "number" then if v.R > .7 and v.G < .3 then red += 1 elseif v.G > .9 then white += 1 end end end
+    ok("ball shows the picture", red > 100 and white > 100, `{red} {white}`)
+    ok("built", W.press(ui.auto):find("^Done"), W.api.state().status)
+    local wrong, extra = W.built()
+    ok("picture ball matches", wrong == 0 and extra == 0, `{wrong} {extra}`)
+    W.press(ui.tabs.Text)
+    ui.text.Text = "OK"
+    ok("text with picture", W.press(ui.import):find("Text ready"), W.api.state().status)
+end)
+
+test("picture fill is not mirrored", {}, function(W, ui)
+    W.import(6) -- red left, blue right, green on top
+    W.press(ui.tabs.Shapes) W.press(ui.picture)
+    for _, name in { "Wall", "Floor" } do
+        W.press(child(ui.shapes, name))
+        local s = W.api.state()
+        local seen = {}
+        for _, k in W.raw(s.model).kids do
+            local p = k.CFrame.Position - s.base.Position
+            local up = name == "Wall" and p.Y - 4 or -p.Z
+            local spot = up > 5 and "top" or name == "Wall" and up > 2.5 and "top" or p.X < 0 and "left" or "right"
+            local c = k.Color
+            seen[spot] = c.R > .6 and "red" or c.B > .6 and "blue" or c.G > .6 and "green" or "?"
+        end
+        if name == "Wall" then ok("wall", seen.left == "red" and seen.right == "blue", `{seen.left} {seen.right}`)
+        else ok("floor", seen.left == "red" and seen.right == "blue" and seen.top == "green", `{seen.left} {seen.right} {seen.top}`) end
+    end
+end)
+
+test("guard", {}, function(W, ui)
+    W.import(3)
+    ok("guard on", W.press(ui.guard):find("Guard on"))
+    W.fire(ui.auto)
+    local t = W.now()
+    repeat W.wait(.2) until W.api.state().status:find("^Guarding") or W.now() - t > 100
+    ok("guards after the build", W.api.state().status:find("Guarding your build %(0"), W.api.state().status)
+    local n, gone = count(W), 0
+    for b in table.clone(W.all) do if gone < 5 then gone += 1 W.all[b] = nil b.Parent = nil end end
+    ok("blocks were deleted", count(W) < n)
+    t = W.now()
+    repeat W.wait(.2) until W.api.state().status:find("%(5 repaired") or W.now() - t > 60
+    ok("repaired", count(W) == n and W.api.state().status:find("5 repaired"), W.api.state().status)
+    W.press(ui.stop)
+    W.wait(1)
+    ok("stop ends it", not W.api.state().busy and W.api.state().status:find("Stopped guarding"), W.api.state().status)
 end)
 
 local mine = {}
