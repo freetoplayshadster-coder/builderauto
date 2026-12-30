@@ -2581,44 +2581,72 @@ function runRemove(mine, onStatus)
     end
     local total, gone = #todo, 0
     return flying(function(fly)
-        local pacer = newPacer({ slot = 0 })
-        for _ = 1, 3 do
+        local pacer, rtt = newPacer({ slot = 0 }), 0.1 + lag() * 1.5
+        local zone = C.burst and (learned.zone or C.zone) or C.minZone
+        local reached, tooFar = 0, 0 -- see runBuild: finds out whether blocks at the edge of a zone are out of reach
+        for _ = 1, 5 do
             if stop or #todo == 0 then break end
-            local left = {}
-            for _, z in zonesOf(todo, C.minZone) do
+            local left, shrink = {}, false
+            for _, z in zonesOf(todo, zone) do
                 if stop then break end
-                fly(z.hover)
-                task.wait(0.12 + lag())
-                for _, k in ipairs(z) do -- ipairs: zones also hold x, y, z...
-                    if not waitFor(function() return getTool("Delete") ~= nil end, 20) or not pacer.turn() then break end
-                    local ev, hrp = getTool("Delete"), alive()
-                    if ev and hrp then ev:FireServer(k.brick, hrp.Position) end
+                if not shrink then
+                    fly(z.hover)
+                    task.wait(0.12 + lag())
                 end
-                local function waiting()
-                    local n = 0
-                    for _, k in ipairs(z) do if k.brick.Parent then n += 1 end end
-                    return n
+                local function distance(k)
+                    local off = k.brick.Position - z.hover
+                    return math.sqrt(off.X * off.X + off.Z * off.Z)
                 end
-                local n = waiting()
-                local deadline = os.clock() + 1 + lag() * 4
-                while n > 0 and not stop and os.clock() < deadline do
-                    task.wait()
-                    local now = waiting()
-                    if now < n then n, deadline = now, os.clock() + 0.5 + lag() * 4 end
-                end
-                for _, k in ipairs(z) do
-                    if k.brick.Parent then
-                        table.insert(left, k)
-                        pacer.bad()
-                    else
-                        mine[k.brick] = nil
-                        gone += 1
-                        pacer.good()
+                -- deletes are sent without waiting, and the ones that didn't work are sent again
+                local nextOne, again, sent = 1, {}, {}
+                while not stop and not shrink and (nextOne <= #z or #again > 0 or #sent > 0) do
+                    local k = #sent < 80 and table.remove(again) or nil
+                    if not k and #sent < 80 and nextOne <= #z then
+                        k = z[nextOne]
+                        nextOne += 1
                     end
+                    if k then
+                        table.insert(sent, k)
+                        k.at, k.tries = os.clock(), k.tries or 0
+                        if not waitFor(function() return getTool("Delete") ~= nil end, 20) or not pacer.turn() then break end
+                        local ev, hrp = getTool("Delete"), alive()
+                        if ev and hrp and k.brick.Parent then ev:FireServer(k.brick, hrp.Position) end
+                        k.at, k.tries = os.clock(), k.tries + 1
+                    else
+                        task.wait()
+                    end
+                    local now, still = os.clock(), {}
+                    for _, w in sent do
+                        if not w.brick.Parent then
+                            rtt = rtt * 0.9 + math.min(now - w.at, 1) * 0.1
+                            reached = math.max(reached, distance(w))
+                            mine[w.brick] = nil
+                            gone += 1
+                            pacer.good()
+                        elseif now - w.at > math.max(0.35, rtt * 4) then
+                            if zone > C.minZone and distance(w) > math.max(C.minZone * 0.6, reached + 0.1) then
+                                tooFar += 1
+                                shrink = shrink or tooFar >= 2
+                            else
+                                pacer.bad()
+                            end
+                            table.insert(w.tries >= 6 and left or again, w)
+                        else
+                            table.insert(still, w)
+                        end
+                    end
+                    sent = still
+                    if now % 0.1 < 0.03 then onStatus(("Removed %d / %d"):format(gone, total), gone / total) end
                 end
-                onStatus(("Removed %d / %d"):format(gone, total), gone / total)
+                for _, list in { again, sent } do
+                    for _, k in list do table.insert(left, k) end
+                end
+                for i = nextOne, #z do table.insert(left, z[i]) end
             end
-            if not stop then todo = left end
+            for _, k in left do k.tries = 0 end
+            if shrink then zone, learned.zone = C.minZone, C.minZone end
+            if stop then break end
+            todo = left
         end
         return gone, total - gone
     end)
