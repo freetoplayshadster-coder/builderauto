@@ -9,7 +9,7 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/freetoplayshadster-co
 You need the Build, Shape and Paint tools. Delete is needed for Undo and for fixing blocks that grew too far.
 
 1. Pick what to build:
-   - **ID**: a decal, image, mesh or model ID, or a link to a picture on the web
+   - **ID**: a decal, image, mesh or model ID, a link to a picture on the web, or a build code from a friend
    - **Text**: write words, pick a color
    - **Shapes**: ball, heart, stairs and more in the size and color you choose, plus ready-made builds: house, castle, snowman, mushroom, rocket, gift, smiley, sword, and a maze that's new every time
    - **Decals**: click one of your own decals
@@ -36,6 +36,8 @@ You need the Build, Shape and Paint tools. Delete is needed for Undo and for fix
 **Saves**: "Save everything I built" writes all your blocks on this server to a file. Click its name later to place it in front of you, or **Spot** to put it exactly where it stood. Your executor must be able to save files.
 
 The build you started last is always in the list as **Last build**. If you get kicked or the game crashes, run the script again, go to Saves and press Spot next to it, then Auto Build: it continues with what is missing.
+
+**Share** copies a build as a text code. A friend pastes it in the ID box and presses Import. Long codes can also go on a page like Pastebin: paste the link to the raw text instead.
 
 **Delete everything I built** removes all your blocks on this server, also the ones you placed by hand. It asks first.
 

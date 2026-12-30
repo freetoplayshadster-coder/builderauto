@@ -542,6 +542,9 @@ test("load it on another server", { files = mine }, function(W, ui)
     W.press(saved(ui, "My tree")) W.press(ui.rotate)
     s = W.press(ui.auto)
     ok("second copy in front", s:find("^Done") and count(W) == mine.cells * 2, `{s} {count(W)}`)
+    s = W.press(saved(ui, "My tree", "Share"))
+    ok("share", s:find("Copied My tree") and W.files.clip:find("^BP1:"), s)
+    mine.code = W.files.clip
     ok("delete asks", W.press(saved(ui, "My tree", "X")):find("again"))
     W.press(saved(ui, "My tree", "X"))
     ok("deleted", saved(ui, "My tree") == nil and saved(ui, "Last build") ~= nil)
@@ -550,6 +553,23 @@ test("load it on another server", { files = mine }, function(W, ui)
     ok("wipe asks", W.press(ui.wipe):find("ALL your " .. "%d+ blocks"), W.api.state().status)
     ok("wiped", W.press(ui.wipe):find("Removed all") and count(W) == 0, W.api.state().status)
     ok("nothing left to wipe", W.press(ui.wipe):find("haven't built"))
+end)
+
+test("a friend uses the code", { web = function(u) return u == "https://site.com/raw/abc" and mine.code or nil end }, function(W, ui)
+    print("code of the tree:", #mine.code, "letters")
+    local s = W.import(" " .. mine.code .. "\n")
+    ok("code read", s:find("^My tree: %d+ blocks"), s)
+    s = W.press(ui.auto)
+    ok("code built", s:find("^Done") and count(W) == mine.cells, s)
+    ok("link to a code", W.import("https://site.com/raw/abc"):find("^My tree"), W.api.state().status)
+    ok("cut off code", W.import(mine.code:sub(1, 200)):find("cut off"), W.api.state().status)
+    ok("empty code", W.import("BP1:"):find("isn't a build code"), W.api.state().status)
+    local bad = 0
+    for i = 5, #mine.code, 7 do -- damaged codes never crash or make weird blocks
+        local s2 = W.import(mine.code:sub(1, i - 1) .. "_" .. mine.code:sub(i + 1))
+        if not s2:find("damaged") and not s2:find("cut off") and not s2:find("blocks, about") then bad += 1 print(s2) end
+    end
+    ok("damaged codes", bad == 0, bad)
 end)
 
 local kicked = {}

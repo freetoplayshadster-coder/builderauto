@@ -135,7 +135,7 @@ for _, names in { { "ID", "Text", "Shapes" }, { "Decals", "Saves" } } do
 end
 
 local idBox = round(new("TextBox", {
-    Size = UDim2.new(1, 0, 0, ROW), BackgroundColor3 = PANEL, BorderSizePixel = 0, Text = "", PlaceholderText = "ID or picture link",
+    Size = UDim2.new(1, 0, 0, ROW), BackgroundColor3 = PANEL, BorderSizePixel = 0, Text = "", PlaceholderText = "ID, link or build code",
     PlaceholderColor3 = Color3.fromRGB(140, 140, 155), TextColor3 = TEXT, Font = Enum.Font.Gotham, TextSize = 12,
     ClearTextOnFocus = false, LayoutOrder = nxt(),
 }, body), 6)
@@ -553,10 +553,11 @@ local function download(url)
     return ok and type(res) == "string" and #res > 0 and res or nil
 end
 
--- a picture from a web link. PNG is read directly, other kinds (JPG, WebP, GIF) are turned into PNG by the free service wsrv.nl
+-- a picture (or a build code, as text) from a web link. PNG is read directly, other kinds (JPG, WebP, GIF) are turned into PNG by the free service wsrv.nl
 function openLink(url)
     local data = download(url)
     if data and data:sub(1, 4) == "\137PNG" then return decodePng(data) end
+    if data and data:sub(1, 200):find("BP1:", 1, true) then return data end -- a shared build
     data = download("https://wsrv.nl/?w=512&h=512&fit=inside&output=png&url=" .. S.HttpService:UrlEncode(url))
     if data and data:sub(1, 4) == "\137PNG" then return decodePng(data) end
     error("That link doesn't lead to a picture I can read", 0)
@@ -1535,8 +1536,11 @@ end
 --SHAPES-END
 
 ---------------------------------------------------------------- saved builds
+--SAVED-START
+local savedBlocks, myBricks, readBuild, keepPlan, LAST, toCode, fromCode
+do
 -- g.list = { x, y, z, w, h, d, color, ... }: lowest corner and size of every block, from the build's lowest corner
-local function savedBlocks(g, b)
+function savedBlocks(g, b)
     local out, l = {}, g.list
     local turned = math.abs(b.LookVector.X) > 0.5
     local function snap(v) return math.round(v * 2) / 2 end
@@ -1566,7 +1570,7 @@ local function pack(found)
     return { x = lo.X, y = lo.Y, z = lo.Z, W = hi.X - lo.X, H = hi.Y - lo.Y, D = hi.Z - lo.Z, list = l }
 end
 
-local function myBricks()
+function myBricks()
     local bricks, out = workspace:FindFirstChild("Bricks"), {}
     for _, o in bricks and bricks:GetDescendants() or {} do
         if o:IsA("BasePart") and o.Parent and o.Parent.Name == LP.Name then table.insert(out, o) end
@@ -1575,7 +1579,7 @@ local function myBricks()
 end
 
 -- everything you built on this server, packed. Second result: how many blocks don't fit the grid
-local function readBuild()
+function readBuild()
     local found, skipped = {}, 0
     for _, o in myBricks() do
         local s, r = o.Size, o.Orientation
@@ -1592,9 +1596,99 @@ local function readBuild()
     return pack(found), skipped
 end
 
+-- a build as text, to send to friends: "BP1:" and base64 of name, W, H, D, colors and blocks
+do
+    local ABC = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    local VALUE = {}
+    for i = 1, 64 do VALUE[ABC:byte(i)] = i - 1 end
+
+    function toCode(g)
+        local out, bits, n = {}, 0, 0
+        local function byte(v)
+            bits, n = bits * 256 + v, n + 8
+            while n >= 6 do
+                local d = 2 ^ (n - 6)
+                local i = bits // d
+                out[#out + 1] = ABC:sub(i + 1, i + 1)
+                bits, n = bits - i * d, n - 6
+            end
+        end
+        local function num(v) -- small numbers take one byte
+            while v >= 128 do byte(v % 128 + 128) v //= 128 end
+            byte(v)
+        end
+        local name = tostring(g.name or "Build"):sub(1, 40)
+        num(#name)
+        for i = 1, #name do byte(name:byte(i)) end
+        num(g.W) num(g.H) num(g.D)
+        local colors, index = {}, {}
+        for i = 7, #g.list, 7 do
+            local c = g.list[i]
+            if not index[c] then
+                table.insert(colors, c)
+                index[c] = #colors - 1
+            end
+        end
+        num(#colors)
+        for _, c in colors do byte(c // 65536) byte(c // 256 % 256) byte(c % 256) end
+        num(#g.list // 7)
+        for i = 1, #g.list, 7 do
+            for k = 0, 5 do num(g.list[i + k]) end
+            num(index[g.list[i + 6]])
+        end
+        if n > 0 then byte(0) end
+        return "BP1:" .. table.concat(out)
+    end
+
+    -- the text can come from anybody, so everything is checked
+    function fromCode(text)
+        local data = text:match("BP1:([%w%-_]+)")
+        if not data then error("That isn't a build code", 0) end
+        local bits, n, at = 0, 0, 0
+        local function byte()
+            while n < 8 do
+                at += 1
+                local v = VALUE[data:byte(at)]
+                if not v then error("The build code is cut off, copy all of it", 0) end
+                bits, n = bits * 64 + v, n + 6
+            end
+            local d = 2 ^ (n - 8)
+            local v = bits // d
+            bits, n = bits - v * d, n - 8
+            return v
+        end
+        local function num(low, high)
+            local v, m = 0, 1
+            for _ = 1, 4 do
+                local b = byte()
+                v += b % 128 * m
+                m *= 128
+                if b < 128 then break end
+            end
+            if v < low or v > high then error("The build code is damaged", 0) end
+            return v
+        end
+        local name = {}
+        for i = 1, num(0, 40) do name[i] = string.char(byte()) end
+        local g = { name = table.concat(name), x = 0, y = 0, z = 0, W = num(1, 4000), H = num(1, 4000), D = num(1, 4000), list = {} }
+        if not utf8.len(g.name) or g.name == "" then g.name = "Build" end
+        local colors = {}
+        for i = 0, num(1, 1e5) - 1 do colors[i] = byte() * 65536 + byte() * 256 + byte() end
+        local l = g.list
+        for i = 1, num(1, 1e5) do
+            local x, y, z, w, h, d = num(0, g.W - 1), num(0, g.H - 1), num(0, g.D - 1), num(1, 256), num(1, 256), num(1, 256)
+            local c = colors[num(0, 1e5)]
+            if not c or x + w > g.W or y + h > g.H or z + d > g.D then error("The build code is damaged", 0) end
+            for _, v in { x, y, z, w, h, d, c } do l[#l + 1] = v end
+            if i % 2000 == 0 then task.wait() end
+        end
+        return g
+    end
+end
+
 -- the plan of the build that was started last, so it can be continued after a kick or crash
-local LAST = "BluePrintLast.json"
-local function keepPlan(blocks)
+LAST = "BluePrintLast.json"
+function keepPlan(blocks)
     pcall(function()
         local found = {}
         for i, k in blocks do found[i] = { k.corner - Vector3.new(0.5, 0.5, 0.5), k.size.X, k.size.Y, k.size.Z, k.color } end
@@ -1603,6 +1697,8 @@ local function keepPlan(blocks)
         writefile(LAST, S.HttpService:JSONEncode(g))
     end)
 end
+end
+--SAVED-END
 
 ---------------------------------------------------------------- grid -> blocks
 -- fills text or a shape with the last picture, as if it was projected on the front
@@ -2844,8 +2940,11 @@ local function fetchDecals(add)
 end
 
 ---------------------------------------------------------------- import
+--IMPORT-START
+local show, guarded, import, importText, showSaves, showDecals, loaded
+do
 -- (re)draws the preview of lastRaw at lastBase with the current Detail and BG
-local function show()
+function show()
     local g, note = applyLooks(lastRaw)
     if g.image then
         picture = g
@@ -2859,11 +2958,26 @@ local function show()
     return ("%s, %d blocks, about %s."):format(what, #blocks, clockText(estimate(blocks))), note
 end
 
+-- shows a grid that needs no Detail/BG (text, shapes, saves). at: where, or nil for in front of you. Returns "120 blocks, about 9s."
+local function showGrid(g, n, at)
+    local b = at or groundCFrame(n, g.D)
+    if not b then error("Your character isn't loaded yet", 0) end
+    local blocks = makeBlocks(g, n, b)
+    clear()
+    curN = n
+    lastRaw, lastGrid, lastBase = nil, g, b
+    preview(blocks, b)
+    return ("%d blocks, about %s."):format(#blocks, clockText(estimate(blocks)))
+end
+
 -- reads whatever the ID box holds. Returns: grid, note, asset ID for the recent list
 local function read(text, n)
+    if text:find("BP1:", 1, true) then return fromCode(text) end
     if text:lower():find("https?://") and not text:lower():find("roblox%.com") then
         st("Downloading the picture...")
-        return readGrid(n, openLink(text:match("%S+")))
+        local sample, W, H = openLink(text:match("%S+"))
+        if type(sample) == "string" then return fromCode(sample) end
+        return readGrid(n, sample, W, H)
     end
     local id = tonumber(text:match("%d+") or "")
     if not id then return nil end
@@ -2891,15 +3005,19 @@ local function read(text, n)
     error("Can't read this ID: " .. tostring(sample), 0)
 end
 
-local function import()
+function import()
     if busy then return end
     local text = idBox.Text
-    if not text:find("%d") and not text:find("://") then return st("Type an ID or a picture link first, or pick one in the Decals tab.", BAD) end
+    if not text:find("%d") and not text:find("://") and not text:find("BP1:", 1, true) then return st("Type an ID or a picture link first, or pick one in the Decals tab.", BAD) end
 
     busy = true
     local ok, err = pcall(function()
         local n = size
         local g, note, id = read(text, n)
+        if g and g.list then
+            local info = showGrid(g, n)
+            return st(("%s: %s To keep it: Auto Build, then save it in the Saves tab."):format(g.name, info), GOOD)
+        end
         local b = g and groundCFrame(n, g.D)
         if not b then return st("Your character isn't loaded yet.", BAD) end
         local empty = true
@@ -2917,20 +3035,8 @@ local function import()
     if not ok then st("Error: " .. tostring(err), BAD) end
 end
 
--- shows a grid that needs no Detail/BG (text, shapes, saves). at: where, or nil for in front of you. Returns "120 blocks, about 9s."
-local function showGrid(g, n, at)
-    local b = at or groundCFrame(n, g.D)
-    if not b then error("Your character isn't loaded yet", 0) end
-    local blocks = makeBlocks(g, n, b)
-    clear()
-    curN = n
-    lastRaw, lastGrid, lastBase = nil, g, b
-    preview(blocks, b)
-    return ("%d blocks, about %s."):format(#blocks, clockText(estimate(blocks)))
-end
-
 -- runs fn unless something else is going on; errors end up in the status text
-local function guarded(fn)
+function guarded(fn)
     if busy then return st("Wait for the current job, or press Stop.", WARN) end
     busy = true
     local ok, err = pcall(fn)
@@ -2939,7 +3045,7 @@ local function guarded(fn)
 end
 
 -- at: where to put it, nil for in front of you
-local function importText(at)
+function importText(at)
     guarded(function()
         local g, unknown = textGrid(textBox.Text, textColor == "picture" and Color3.new(1, 1, 1) or textColor, math.max(1, size // 16), not upright)
         if not g then return st("Type some text first.", BAD) end
@@ -2982,7 +3088,7 @@ local function storeSaves(t)
     if not pcall(function() writefile(SAVES, S.HttpService:JSONEncode(t)) end) then error("Your executor can't save files", 0) end
 end
 
-local function showSaves()
+function showSaves()
     for _, o in saveList:GetChildren() do
         if o:IsA("Frame") then o:Destroy() end
     end
@@ -3005,9 +3111,16 @@ local function showSaves()
                     st(("%s: %s Press Auto Build."):format(s.name, showGrid(s, size, at)), GOOD)
                 end)
             end
-            add(("%s (%d)"):format(s.name, #s.list // 7), BG, 2, 98).Activated:Connect(function() open(false) end)
-            add("Spot", BG, 103, 38).Activated:Connect(function() open(true) end)
-            local x, sureUntil = add("X", BAD, 144, 22), 0
+            add(("%s (%d)"):format(s.name, #s.list // 7), BG, 2, 68).Activated:Connect(function() open(false) end)
+            add("Spot", BG, 73, 32).Activated:Connect(function() open(true) end)
+            add("Share", BG, 108, 37).Activated:Connect(function()
+                guarded(function()
+                    local code = toCode(s)
+                    if not pcall(function() setclipboard(code) end) then error("Your executor can't copy to the clipboard", 0) end
+                    st(("Copied %s as a code of %d letters. A friend can paste it (or a link to it) in the ID box."):format(s.name, #code), GOOD)
+                end)
+            end)
+            local x, sureUntil = add("X", BAD, 148, 18), 0
             x.Activated:Connect(function()
                 if os.clock() > sureUntil then
                     sureUntil = os.clock() + 4
@@ -3051,8 +3164,9 @@ saveB.Activated:Connect(function()
     end)
 end)
 
-local loading, loaded = false, false
-local function showDecals()
+local loading = false
+loaded = false
+function showDecals()
     if loading then return end
     loading, loaded = true, true
     for _, o in list:GetChildren() do
@@ -3086,6 +3200,8 @@ local function showDecals()
     elseif open then st(count > 0 and ("%d decals. Click one to import it."):format(count) or "You don't have any decals.", GOOD)
     else st("Can't see your inventory. Set Inventory to Everyone in Roblox privacy settings, then Refresh.", WARN) end
 end
+end
+--IMPORT-END
 
 ---------------------------------------------------------------- wiring
 do
