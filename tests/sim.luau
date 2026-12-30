@@ -1,9 +1,6 @@
 local fs, luau, rb = require("@lune/fs"), require("@lune/luau"), require("@lune/roblox")
 local V3, CF, C3 = rb.Vector3, rb.CFrame, rb.Color3
-local function between(s, a, b) local i = s:find(a, 1, true) local _, j = s:find(b, i, true) return s:sub(i, j) end
-
 local function world(file, opt)
-    local rng = Random and Random.new(1) or nil
     local seed = 7
     local function rand() seed = (seed * 16807) % 2147483647 return seed / 2147483647 end
     local now, q, n = 0, {}, 0
@@ -35,9 +32,11 @@ local function world(file, opt)
     local function resume(co, ...) local ok, e = coroutine.resume(co, ...) if not ok then error(e .. "\n" .. debug.traceback(co)) end end
     local T = {}
     function T.wait(t) local co, s = coroutine.running(), now
-        at(math.ceil((now + math.max(t or 0, 1e-6)) * 60 + 1e-6) / 60, function() resume(co, now - s) end)
+        local fps = opt.fps or 60
+        at(math.ceil((now + math.max(t or 0, 1e-6)) * fps + 1e-6) / fps, function() resume(co, now - s) end)
         return coroutine.yield() end
     function T.spawn(f, ...) resume(coroutine.create(f), ...) end
+    function T.delay(t, f, ...) local a = { ... } at(now + t, function() T.spawn(f, table.unpack(a)) end) end
 
     local me = { Name = "Me" }
     local bricks, all, stats = { Name = "Bricks" }, {}, { sent = 0, peak = 0, dropped = 0 }
@@ -59,6 +58,10 @@ local function world(file, opt)
             tokens = math.min(opt.limit, tokens + (now - tokT) * opt.limit) tokT = now
             if tokens < 1 then stats.dropped += 1 return end
             tokens -= 1
+        end
+        if opt.toolcd then -- each tool ignores clicks that come too soon after the last one
+            if now - (stats[kind] or -1) < opt.toolcd then stats.dropped += 1 return end
+            stats[kind] = now
         end
         if opt.loss and rand() < opt.loss then stats.dropped += 1 return end
         local tgt = kind == "Build" and a[3] or (typeof(a[1]) == "table" and a[1].Position)
@@ -91,7 +94,7 @@ local function world(file, opt)
         elseif kind == "Paint" then local b = a[1] b.material = a[6] at(reply, function() b.Color = a[5] end)
         elseif kind == "Delete" then all[a[1]] = nil at(reply, function() a[1].Parent = nil end) end
     end
-    local hrp = { AssemblyLinearVelocity = 0 }
+    local hrp = { AssemblyLinearVelocity = 0, CFrame = CF.new(0, 3, 0) }
     local hum = { Health = 100 }
     local posT = 0
     local ch, bp
@@ -108,7 +111,7 @@ local function world(file, opt)
     end
     local tools
     local function spawnChar()
-        tools = {} for _, x in { "Build", "Shape", "Paint", "Delete" } do table.insert(tools, tool(x)) end
+        tools = {} for _, x in opt.noDelete and { "Build", "Shape", "Paint" } or { "Build", "Shape", "Paint", "Delete" } do table.insert(tools, tool(x)) end
         bp = { Name = "Backpack" }
         ch = { Name = "char" }
         for _, t in tools do t.Parent = bp end
@@ -116,34 +119,142 @@ local function world(file, opt)
         bp.GetChildren, ch.GetChildren = kids, function(s) local o = kids(s) return o end
         ch.FindFirstChild = function(_, k) return k == "HumanoidRootPart" and hrp or nil end
         ch.FindFirstChildOfClass = function() return hum end
-        hrp.Position = V3.new() me.Character = ch
+        hrp.Position = V3.new(0, 3, 0) me.Character = ch
     end
     spawnChar()
     me.FindFirstChild = function(_, k) return k == "Backpack" and bp or nil end
     me.GetNetworkPing = function() return opt.ping end
-    local hb = {}
     local running = true
+    local stepped, heartbeat = {}, {}
+    local function sig(set) return { Connect = function(_, f) set[f] = true return { Disconnect = function() set[f] = nil end } end } end
     local function frame()
         if not running then return end
-        for f in hb do f() end
-        if hrp.CFrame then hrp.Position = hrp.CFrame.Position end
+        for f in stepped do f() end
+        for f in heartbeat do f() end
+        if hrp.CFrame ~= hrp.last then hrp.Position, hrp.last = hrp.CFrame.Position, hrp.CFrame end
         if now - posT > 0.05 then posT = now local p = hrp.Position at(now + opt.ping / 2, function() srvPos = p end) end
-        at(now + 1 / 60, frame)
+        at(now + 1 / (opt.fps or 60), frame)
     end
     at(0, frame)
-    local ws = { Terrain = { Name = "Terrain" }, FindFirstChild = function(_, k) return k == "Bricks" and bricks or nil end }
-    local sig = { Connect = function(_, f) hb[f] = true return { Disconnect = function() hb[f] = nil end } end }
-    local env = { S = { RunService = { Stepped = { Connect = function() return { Disconnect = function() end } end }, Heartbeat = sig } }, LP = me,
-        workspace = ws, task = T, os = { clock = function() return now end }, Vector3 = V3, CFrame = CF, Color3 = C3,
-        Enum = { NormalId = { Right = "R", Top = "T", Back = "B", Left = "L" } } }
-    local src = fs.readFile(file)
-    local ms = src:find("--MERGE-START", 1, true) or src:find("-- grid -> list of", 1, true)
-    local cstart = src:find("local C = {", 1, true)
-    local code = "local stop, upright = false, false\n" .. src:sub(cstart, (src:find("\n}\n", cstart, true)) + 2)
-        .. src:sub(ms, select(2, src:find("--VOXEL-END", 1, true))) .. "\n" .. between(src, "--ENGINE-START", "--ENGINE-END")
-        .. "\nreturn { C = C, toBlocks = toBlocks, voxBlocks = voxBlocks, run = runBuild, stop = function(v) stop = v end, up = function(v) upright = v end }"
-    local api = luau.load(code, { environment = env, injectGlobals = true, debugName = file })()
-    local W = { api = api, stats = stats, all = all, env = env, me = me, hum = hum, respawn = spawnChar, at = at }
+
+    -- mock instances; every property name is checked against the real Roblox API
+    local db = rb.getReflectionDatabase()
+    local EVENTS = { Activated = 1, InputBegan = 1, FocusLost = 1, MouseEnter = 1, Destroying = 1, Changed = 1 }
+    local M = {}
+    local function hasProp(class, k)
+        while class do
+            local c = db:GetClass(class)
+            if c.Properties[k] then return true end
+            class = c.Superclass
+        end
+        return false
+    end
+    local function isA(class, k)
+        while class do
+            if class == k then return true end
+            class = db:GetClass(class).Superclass
+        end
+        return false
+    end
+    local function instance(class)
+        local raw = { class = class, kids = {}, props = { Name = class }, ev = {} }
+        local o = setmetatable({}, { raw = raw, __index = function(self, k)
+            if M[k] then return M[k] end
+            if EVENTS[k] then
+                raw.ev[k] = raw.ev[k] or { list = {}, Connect = function(e, f) table.insert(e.list, f) return { Disconnect = function() end } end }
+                return raw.ev[k]
+            end
+            if k == "AbsoluteContentSize" then return rb.Vector2.new(170, 300) end
+            if raw.props[k] == nil then
+                if hasProp(class, k) then return nil end
+                error(`{k} is not a property of {class}`, 2)
+            end
+            return raw.props[k]
+        end, __newindex = function(self, k, v)
+            if not hasProp(class, k) and k ~= "Parent" then error(`{k} is not a property of {class}`, 2) end
+            if k == "Parent" then
+                if raw.dead and v then error("parent of a destroyed instance is locked", 2) end
+                local function kidsOf(x)
+                    if not x then return nil end
+                    local m = getmetatable(x)
+                    return m and m.raw and m.raw.kids or rawget(x, "kids")
+                end
+                local from, to = kidsOf(raw.props.Parent), kidsOf(v)
+                if from then table.remove(from, table.find(from, self)) end
+                if to then table.insert(to, self) end
+            end
+            raw.props[k] = v
+        end })
+        return o
+    end
+    local function rawOf(o) return getmetatable(o).raw end
+    function M.IsA(o, c) return isA(rawOf(o).class, c) end
+    function M.GetChildren(o) return table.clone(rawOf(o).kids) end
+    function M.GetDescendants(o) local l = {} for _, k in rawOf(o).kids do table.insert(l, k) for _, d in k:GetDescendants() do table.insert(l, d) end end return l end
+    function M.FindFirstChild(o, n) for _, k in rawOf(o).kids do if k.Name == n then return k end end return nil end
+    function M.FindFirstChildOfClass(o, n) for _, k in rawOf(o).kids do if rawOf(k).class == n then return k end end return nil end
+    function M.GetPropertyChangedSignal(o) return { Connect = function() end } end
+    function M.PivotTo(o, cf) rawOf(o).pivot = cf end
+    function M.Destroy(o)
+        local r = rawOf(o)
+        if r.dead then return end
+        if r.ev.Destroying then for _, f in r.ev.Destroying.list do T.spawn(f) end end
+        for _, k in table.clone(r.kids) do k:Destroy() end
+        o.Parent = nil
+        r.dead = true
+    end
+
+    local ws = { Terrain = { Name = "Terrain" }, kids = {} }
+    function ws:FindFirstChild(k)
+        if k == "Bricks" then return bricks end
+        for _, x in ws.kids do if x.Name == k then return x end end
+        return nil
+    end
+    function ws:Raycast() return { Position = V3.new(0, 0, 0) } end
+    local gui = instance("Folder")
+    local files = opt.files or {}
+    local json = require("@lune/serde")
+    local services = {
+        RunService = { Stepped = sig(stepped), Heartbeat = sig(heartbeat) },
+        Players = { LocalPlayer = me },
+        UserInputService = { InputChanged = sig({}) },
+        TextChatService = { ChatVersion = "legacy" },
+        HttpService = { JSONEncode = function(_, t) return json.encode("json", t) end, JSONDecode = function(_, t) return json.decode("json", t) end, UrlEncode = function(_, t) return t end },
+        AssetService = {
+            CreateEditableImageAsync = function(_, id)
+                T.wait(0.2)
+                local im = (opt.images or {})[id]
+                if not im then error("asset " .. tostring(id) .. " is not an image") end
+                return { Size = rb.Vector2.new(im.w, im.h), ReadPixelsBuffer = function() return im.buf end, Destroy = function() end }
+            end,
+            CreateEditableMeshAsync = function(_, id) error("no access to mesh " .. tostring(id)) end,
+        },
+    }
+    me.Chatted = sig({})
+    hrp.CFrame = CF.new(0, 3, 0)
+    hrp.Position = V3.new(0, 3, 0)
+    local env = { task = T, os = { clock = function() return now end }, Vector3 = V3, Vector2 = rb.Vector2, CFrame = CF, Color3 = C3,
+        UDim = rb.UDim, UDim2 = rb.UDim2, ColorSequence = rb.ColorSequence, ColorSequenceKeypoint = rb.ColorSequenceKeypoint,
+        Enum = setmetatable({ NormalId = { Right = "R", Top = "T", Back = "B", Left = "L" }, ChatVersion = { TextChatService = "new" }, ResamplerMode = { Pixelated = 1 } },
+            { __index = function(_, k) return rb.Enum[k] end }),
+        Instance = { new = instance }, Content = { fromAssetId = function(i) return i end },
+        RaycastParams = { new = function() return {} end }, workspace = ws, gethui = function() return gui end, warn = function() end, print = function(...) files.printed = ... if opt.dbg then print(...) end end, setclipboard = function(m) files.clip = m end,
+        readfile = function(f) return files[f] or error("no file") end, writefile = function(f, t) files[f] = t end,
+        game = { GetService = function(_, n) return services[n] end, GetObjects = function(_, u) return opt.objects and opt.objects(u, instance) or {} end, HttpGet = function() error("offline") end } }
+    local src = fs.readFile(file) .. [[
+
+return { C = C, toBlocks = toBlocks, voxBlocks = voxBlocks, simplify = simplify, cut = cutBackground, estimate = estimate, text = textGrid,
+    report = function() return report end, learned = learned, run = runBuild, remove = runRemove, stop = function(v) stop = v end, up = function(v) upright = v end,
+    state = function() return { busy = busy, status = statusL.Text, grid = lastGrid, base = lastBase, model = model, size = size, n = curN, raw = lastRaw } end,
+    ui = { id = idBox, text = textBox, sizes = sizes, sizeBox = sizeBox, import = importB, auto = autoB, stop = stopB, undo = undoB, move = moveB, clear = clearB,
+        rotate = rotateB, up = upB, down = downB, dir = dirB, speed = speedB, detail = detailB, bg = bgB, tabs = tabs, close = closeB, bar = bar, fill = fill, swatches = colorRow } }]]
+    local W = { stats = stats, all = all, me = me, hum = hum, hrp = hrp, respawn = spawnChar, at = at, files = files, ws = ws, gui = gui, wait = T.wait, now = function() return now end }
+    local chunk = luau.load(luau.compile(src, { optimizationLevel = 1, debugLevel = 2 }), { environment = env, injectGlobals = true, debugName = "script" })
+    T.spawn(function() W.api = chunk() end)
+    -- presses a button (or fires another event) and waits until the script is idle again
+    function W.fire(o, ev) for _, f in rawOf(o).ev[ev or "Activated"].list do T.spawn(f) end end
+    function W.press(o, ev) W.fire(o, ev) T.wait(0.05) while W.api.state().busy do T.wait(0.05) end return W.api.state().status end
+    W.raw = rawOf
     function W.go(f)
         local fin, t0 = false, now
         running = true
@@ -157,7 +268,7 @@ end
 
 -- picture with shapes, gradient and noise
 local function image(n, style)
-    local g = {}
+    local g = { image = true, n = n }
     for y = 0, n - 1 do for x = 0, n - 1 do
         local u, v = x / n, y / n
         local r = math.sqrt((u - .5) ^ 2 + (v - .5) ^ 2)
@@ -169,7 +280,7 @@ local function image(n, style)
             local k = math.noise(u * 6, v * 6, 3) * .5 + .5
             c = C3.new(math.clamp(k, 0, 1), math.clamp(u * .7 + k * .2, 0, 1), math.clamp(v, 0, 1))
         end
-        g[y * n + x + 1] = { color = c, alpha = a }
+        if a > 0 then g[y * n + x + 1] = c end
     end end
     return g
 end

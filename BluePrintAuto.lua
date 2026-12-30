@@ -2,6 +2,8 @@
     Type a decal, image, mesh or model ID: pictures become flat grids, meshes and models become 3D grids.
     Text tab = build words. Decals tab = click one of your decals instead of typing its ID.
     Import = ghost preview in front of you. Auto = builds it with the Build/Shape/Paint tools. Stop = stop.
+    Detail = fewer colors means fewer blocks and a faster build. BG = cut out a plain background.
+    Undo = deletes the last build (only blocks this script placed). Needs the Delete tool.
     Pressing Auto again on the same preview repairs / continues the build instead of starting over.
 ]]
 
@@ -14,7 +16,7 @@ local C = {
     meshSnap = 24,   -- same, for meshes (textures have more noise)
     maxSide = 8,     -- longest merged block (lower it if big blocks fail)
     workers = 16,    -- most blocks built at the same time (it slows down by itself if the server drops some)
-    rate = 120,      -- most tool actions sent per second
+    rate = 200,      -- most tool actions sent per second
     burst = true,    -- send all resizes of a block at once instead of waiting for each one
     delay = 0,       -- pause after each block
     retries = 5,     -- extra passes over failed blocks
@@ -26,10 +28,12 @@ local C = {
     announce = true, -- credit message in chat on start
 }
 local TH, PLATE = 0.2, Color3.fromRGB(163, 162, 165)
+local WIDTH = 190
 local BG, PANEL, ACCENT = Color3.fromRGB(22, 22, 28), Color3.fromRGB(38, 38, 50), Color3.fromRGB(70, 110, 255)
 local GOOD, BAD, WARN, TEXT = Color3.fromRGB(90, 210, 130), Color3.fromRGB(240, 90, 90), Color3.fromRGB(240, 190, 80), Color3.fromRGB(230, 230, 240)
 
-local size, busy, stop, model, curN, lastGrid, lastBase = 16, false, false, nil, 16, nil, nil -- lastGrid: image grid or 3D grid (has .W)
+local size, busy, stop, model, curN = 16, false, false, nil, 16
+local lastRaw, lastGrid, lastBase -- what was read, the same after Detail/BG (image grid or 3D grid with .W), and where it goes
 local function myCFrame()
     local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
     return hrp and hrp.CFrame
@@ -68,7 +72,7 @@ for _, p in { root, workspace } do
 end
 
 local gui = new("ScreenGui", { Name = "BluePrintGui", ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, root)
-local main = round(new("Frame", { Size = UDim2.fromOffset(170, 315), Position = UDim2.new(0, 12, 0.5, -158), BackgroundColor3 = BG, BorderSizePixel = 0, Active = true }, gui), 8)
+local main = round(new("Frame", { Size = UDim2.fromOffset(WIDTH, 315), Position = UDim2.new(0, 12, 0.5, -158), BackgroundColor3 = BG, BorderSizePixel = 0, Active = true }, gui), 8)
 local title = round(new("TextLabel", { Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = PANEL, BorderSizePixel = 0, Text = "Blue Print | MuZo", TextColor3 = TEXT, Font = Enum.Font.GothamBold, TextSize = 12, Active = true }, main), 8)
 local closeB = round(new("TextButton", { Size = UDim2.fromOffset(20, 20), Position = UDim2.new(1, -23, 0, 3), BackgroundColor3 = BAD, BorderSizePixel = 0, Text = "X", TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 11 }, title), 5)
 
@@ -77,7 +81,7 @@ local miniB = round(new("TextButton", { Size = UDim2.fromOffset(20, 20), Positio
 local body = new("Frame", { Size = UDim2.new(1, -16, 1, -34), Position = UDim2.fromOffset(8, 30), BackgroundTransparency = 1 }, main)
 local bodyList = new("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }, body)
 local small = false
-local function fit() main.Size = small and UDim2.fromOffset(170, 26) or UDim2.fromOffset(170, bodyList.AbsoluteContentSize.Y + 38) end
+local function fit() main.Size = small and UDim2.fromOffset(WIDTH, 26) or UDim2.fromOffset(WIDTH, bodyList.AbsoluteContentSize.Y + 38) end
 miniB.Activated:Connect(function()
     small = not small
     body.Visible, miniB.Text = not small, small and "+" or "-"
@@ -121,10 +125,16 @@ local textBox = round(new("TextBox", {
 }, body), 6)
 
 local colorRow, textColor, swatches = row(), Color3.new(1, 1, 1), {}
+local function rainbow(i) return Color3.fromHSV(i * 0.13 % 1, 0.8, 1) end -- i = letter number
 colorRow.Size = UDim2.new(1, 0, 0, 16)
-for i, c in { { 255, 255, 255 }, { 20, 20, 20 }, { 230, 50, 50 }, { 255, 140, 30 }, { 255, 215, 50 }, { 60, 190, 80 }, { 50, 120, 255 }, { 170, 70, 230 } } do
-    local col = Color3.fromRGB(c[1], c[2], c[3])
-    local b = btn("", col, colorRow)
+for i, c in { { 255, 255, 255 }, { 20, 20, 20 }, { 230, 50, 50 }, { 255, 140, 30 }, { 255, 215, 50 }, { 60, 190, 80 }, { 50, 120, 255 }, { 170, 70, 230 }, "rainbow" } do
+    local col = c == "rainbow" and rainbow or Color3.fromRGB(c[1], c[2], c[3])
+    local b = btn("", c == "rainbow" and Color3.new(1, 1, 1) or col, colorRow)
+    if c == "rainbow" then
+        local stops = {}
+        for k = 0, 6 do stops[k + 1] = ColorSequenceKeypoint.new(k / 6, Color3.fromHSV(k / 6 % 1, 0.8, 1)) end
+        new("UIGradient", { Color = ColorSequence.new(stops) }, b)
+    end
     b.Size = UDim2.fromOffset(14, 14)
     local ring = new("UIStroke", { Color = ACCENT, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Enabled = i == 1 }, b)
     swatches[ring] = true
@@ -142,23 +152,35 @@ local list = round(new("ScrollingFrame", {
 new("UIGridLayout", { CellSize = UDim2.fromOffset(46, 46), CellPadding = UDim2.fromOffset(4, 4), SortOrder = Enum.SortOrder.LayoutOrder }, list)
 
 local r = row()
-local sizeRow1 = r
-local b16, b32 = btn("16x16", ACCENT, r, true), btn("32x32", PANEL, r, true)
+local sizeRow = r
+local sizes = {} -- 16, 32, 64, 128 -> button
+for _, n in { 16, 32, 64, 128 } do
+    sizes[n] = btn(tostring(n), PANEL, r, true)
+    sizes[n].Size = UDim2.new(1 / 5, -4, 1, 0)
+end
+local sizeBox = round(new("TextBox", {
+    Size = UDim2.new(1 / 5, -4, 1, 0), BackgroundColor3 = PANEL, BorderSizePixel = 0, Text = "", PlaceholderText = "...",
+    PlaceholderColor3 = Color3.fromRGB(140, 140, 155), TextColor3 = TEXT, Font = Enum.Font.GothamBold, TextSize = 12,
+    ClearTextOnFocus = true, LayoutOrder = nxt(),
+}, r), 6)
 r = row()
-local sizeRow2 = r
-local b64, b128 = btn("64x64", PANEL, r, true), btn("128x128", PANEL, r, true)
-local dirB = btn("Direction: Flat", PANEL, body)
+local dirB, speedB = btn("Direction: Flat", PANEL, r, true), btn("Speed: Normal", PANEL, r, true)
+r = row()
+local lookRow = r
+local detailB, bgB = btn("Detail: High", PANEL, r, true), btn("BG: Keep", PANEL, r, true)
+for _, o in { dirB, speedB, detailB, bgB } do o.TextSize = 10 end
 local importB = btn("1. Import (preview)", Color3.fromRGB(60, 160, 100), body)
 r = row()
 local buildRow = r
 local autoB, stopB = btn("2. Auto Build", Color3.fromRGB(200, 120, 40), r, true), btn("Stop", Color3.fromRGB(170, 60, 60), r, true)
 r = row()
 local moveRow = r
-local moveB, clearB = btn("Move", PANEL, r, true), btn("Clear", PANEL, r, true)
+local moveB, clearB, undoB = btn("Move", PANEL, r, true), btn("Clear", PANEL, r, true), btn("Undo", PANEL, r, true)
 local nudgeRow = row()
 local rotateB, upB, downB = btn("Rotate", PANEL, nudgeRow, true), btn("Up", PANEL, nudgeRow, true), btn("Down", PANEL, nudgeRow, true)
-for _, o in { rotateB, upB, downB } do o.Size, o.TextSize = UDim2.new(1 / 3, -4, 1, 0), 11 end
-local speedB = btn("Speed: Normal", PANEL, body)
+for _, o in { moveB, clearB, undoB, rotateB, upB, downB } do o.Size, o.TextSize = UDim2.new(1 / 3, -4, 1, 0), 11 end
+local bar = round(new("Frame", { Size = UDim2.new(1, 0, 0, 6), BackgroundColor3 = PANEL, BorderSizePixel = 0, Visible = false, LayoutOrder = nxt() }, body), 3)
+local fill = round(new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = GOOD, BorderSizePixel = 0 }, bar), 3)
 local statusL = new("TextLabel", {
     Size = UDim2.new(1, 0, 0, 60), BackgroundTransparency = 1, Text = "Ready. Import first, then Auto Build.", TextColor3 = TEXT,
     Font = Enum.Font.Gotham, TextSize = 11, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left,
@@ -167,6 +189,14 @@ local statusL = new("TextLabel", {
 
 local function st(text, col)
     statusL.Text, statusL.TextColor3 = text, col or TEXT
+end
+local function progress(text, part) -- part: 0-1, how much is done
+    st(text)
+    if part then fill.Size = UDim2.fromScale(math.clamp(part, 0, 1), 1) end
+end
+local function clockText(s)
+    s = math.ceil(s)
+    return s >= 60 and ("%dm %ds"):format(s // 60, s % 60) or ("%ds"):format(s)
 end
 
 -- each tab shows its own inputs; the build buttons are shared by ID and Text
@@ -177,10 +207,11 @@ local function setTab(name)
     idBox.Visible = name == "ID"
     textBox.Visible, colorRow.Visible = name == "Text", name == "Text"
     refreshB.Visible, list.Visible = name == "Decals", name == "Decals"
-    for _, o in { sizeRow1, sizeRow2, dirB, importB, buildRow, moveRow, nudgeRow, speedB } do o.Visible = name ~= "Decals" end
-    local isText = name == "Text"
-    b16.Text, b32.Text = isText and "Small" or "16x16", isText and "Medium" or "32x32"
-    b64.Text, b128.Text = isText and "Big" or "64x64", isText and "Huge" or "128x128"
+    for _, o in { sizeRow, dirB.Parent, importB, buildRow, moveRow, nudgeRow } do o.Visible = name ~= "Decals" end
+    lookRow.Visible, sizeBox.Visible = name == "ID", name == "ID"
+    for n, label in { [16] = "S", [32] = "M", [64] = "L", [128] = "XL" } do
+        sizes[n].Text = name == "Text" and label or tostring(n)
+    end
     fit()
 end
 setTab("ID")
@@ -231,16 +262,21 @@ local function openPixels(imgId)
     return sample, W, H
 end
 
+-- image grid: { image = true, n = n, [y * n + x + 1] = Color3 or nil when see-through }
+-- the picture keeps its own shape: wide or tall ones get empty space instead of being stretched
 local function readGrid(imgId, n)
     local sample, W, H = openPixels(imgId)
-    local g = table.create(n * n)
-    for gy = 0, n - 1 do
-        local y0 = math.floor(gy * H / n)
-        local y1 = math.min(H, math.max(y0 + 1, math.floor((gy + 1) * H / n)))
+    local g = { image = true, n = n }
+    local w, h = n, n
+    if W > H then h = math.max(1, math.round(n * H / W)) else w = math.max(1, math.round(n * W / H)) end
+    local left, top = (n - w) // 2, upright and n - h or (n - h) // 2 -- standing pictures touch the ground
+    for gy = 0, h - 1 do
+        local y0 = math.floor(gy * H / h)
+        local y1 = math.min(H, math.max(y0 + 1, math.floor((gy + 1) * H / h)))
         local sy = math.max(1, (y1 - y0) // 8)
-        for gx = 0, n - 1 do
-            local x0 = math.floor(gx * W / n)
-            local x1 = math.min(W, math.max(x0 + 1, math.floor((gx + 1) * W / n)))
+        for gx = 0, w - 1 do
+            local x0 = math.floor(gx * W / w)
+            local x1 = math.min(W, math.max(x0 + 1, math.floor((gx + 1) * W / w)))
             local sx = math.max(1, (x1 - x0) // 8)
             local R, G, B, A, cnt = 0, 0, 0, 0, 0
             for y = y0, y1 - 1, sy do
@@ -249,21 +285,167 @@ local function readGrid(imgId, n)
                     R += pr * pa G += pg * pa B += pb * pa A += pa cnt += 1
                 end
             end
-            g[gy * n + gx + 1] = A > 0 and { color = Color3.new(R / A, G / A, B / A), alpha = A / cnt } or { color = Color3.new(), alpha = 0 }
+            if A / cnt > 0.1 then g[(top + gy) * n + left + gx + 1] = Color3.new(R / A, G / A, B / A) end
         end
         if gy % 16 == 15 then task.wait() end
     end
     return g
 end
 
+--LOOKS-START
+-- cuts out a plain background: everything connected to the picture's edge that has the edge's main color.
+-- Returns nil when there is no plain background.
+local function cutBackground(g)
+    local n, edge, groups = g.n, {}, {}
+    local function far(a, b) return math.abs(a.R - b.R) + math.abs(a.G - b.G) + math.abs(a.B - b.B) end
+    local function at(x, y) return x >= 0 and y >= 0 and x < n and y < n and g[y * n + x + 1] or nil end
+    for y = 0, n - 1 do
+        for x = 0, n - 1 do
+            if at(x, y) and not (at(x - 1, y) and at(x + 1, y) and at(x, y - 1) and at(x, y + 1)) then
+                table.insert(edge, { x, y })
+                local c, found = at(x, y), nil
+                for _, k in groups do
+                    if far(k.color, c) < 0.2 then found = k break end
+                end
+                if found then found.count += 1 else table.insert(groups, { color = c, count = 1 }) end
+            end
+        end
+    end
+    local top = groups[1]
+    for _, k in groups do if k.count > top.count then top = k end end
+    if not top or top.count < #edge * 0.4 then return nil end
+
+    local out, queue, i = table.clone(g), {}, 1
+    local function take(x, y)
+        local c = at(x, y)
+        if c and out[y * n + x + 1] and far(c, top.color) < 0.3 then
+            out[y * n + x + 1] = nil
+            table.insert(queue, { x, y })
+        end
+    end
+    for _, p in edge do take(p[1], p[2]) end
+    while queue[i] do
+        local x, y = queue[i][1], queue[i][2]
+        take(x - 1, y) take(x + 1, y) take(x, y - 1) take(x, y + 1)
+        i += 1
+    end
+    for k in out do
+        if type(k) == "number" then return out end
+    end
+    return nil -- the whole picture is one color, so keep it
+end
+
+-- cols: [(y * D + z) * W + x + 1] = Color3. Cuts the picture down to `count` colors and lets each cell
+-- lean towards its neighbors (`smooth` = how much), so far fewer and bigger blocks come out.
+local function simplify(cols, W, H, D, count, smooth)
+    local cells, R, G, B, hist, order = {}, {}, {}, {}, {}, {}
+    for i = 1, W * H * D do
+        local c = cols[i]
+        if c then
+            local r, g, b = c.R * 255, c.G * 255, c.B * 255
+            table.insert(cells, i)
+            R[i], G[i], B[i] = r, g, b
+            local key = r // 8 * 1024 + g // 8 * 32 + b // 8
+            local h = hist[key]
+            if not h then
+                h = { 0, 0, 0, 0 }
+                hist[key] = h
+                table.insert(order, h)
+            end
+            h[1] += r h[2] += g h[3] += b h[4] += 1
+        end
+    end
+    for _, h in order do h[1] /= h[4] h[2] /= h[4] h[3] /= h[4] end
+    -- eyes notice green more than red and blue
+    local function dist(r, g, b, p)
+        local x, y, z = r - p[1], g - p[2], b - p[3]
+        return 0.9 * x * x + 1.5 * y * y + 0.6 * z * z
+    end
+
+    -- pick start colors that are common and far apart, then settle them (k-means)
+    local pal, far = {}, {}
+    local first = order[1]
+    for i, h in order do
+        far[i] = math.huge
+        if h[4] > first[4] then first = h end
+    end
+    local pick = first
+    while #pal < count and pick do
+        local p = { pick[1], pick[2], pick[3] }
+        table.insert(pal, p)
+        local best = 0
+        pick = nil
+        for i, h in order do
+            far[i] = math.min(far[i], dist(h[1], h[2], h[3], p))
+            local score = far[i] * math.sqrt(h[4])
+            if far[i] > 30 and score > best then best, pick = score, h end
+        end
+    end
+    local function nearest(r, g, b)
+        local at, low = 1, math.huge
+        for k, p in pal do
+            local e = dist(r, g, b, p)
+            if e < low then at, low = k, e end
+        end
+        return at
+    end
+    for _ = 1, 8 do
+        local sum = {}
+        for k in pal do sum[k] = { 0, 0, 0, 0 } end
+        for _, h in order do
+            local s, w = sum[nearest(h[1], h[2], h[3])], math.sqrt(h[4]) -- rare colors still count
+            s[1] += h[1] * w s[2] += h[2] * w s[3] += h[3] * w s[4] += w
+        end
+        for k, s in sum do
+            if s[4] > 0 then pal[k] = { s[1] / s[4], s[2] / s[4], s[3] / s[4] } end
+        end
+        task.wait()
+    end
+
+    local label = {}
+    for _, i in cells do label[i] = nearest(R[i], G[i], B[i]) end
+    local near = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } }
+    for _ = 1, 4 do
+        for _, i in cells do
+            local x, y, z = (i - 1) % W, (i - 1) // (W * D), (i - 1) // W % D
+            local votes, own = {}, label[i]
+            votes[own] = 0
+            for _, o in near do
+                local a, b, c = x + o[1], y + o[2], z + o[3]
+                if a >= 0 and b >= 0 and c >= 0 and a < W and b < H and c < D then
+                    local l = label[(b * D + c) * W + a + 1]
+                    if l then votes[l] = (votes[l] or 0) + 1 end
+                end
+            end
+            local best, low = own, math.huge
+            for l, v in votes do
+                local cost = dist(R[i], G[i], B[i], pal[l]) - v * smooth
+                if cost < low or cost == low and l < best then best, low = l, cost end
+            end
+            label[i] = best
+        end
+        task.wait()
+    end
+    local final, out = {}, {}
+    for k, p in pal do final[k] = Color3.fromRGB(math.round(p[1]), math.round(p[2]), math.round(p[3])) end
+    for i, l in label do out[i] = final[l] end
+    return out
+end
+--LOOKS-END
+
+--BLOCKS-START
+local function quantize(col, step)
+    local function q(v) return math.clamp(math.round(v * 255 / step) * step, 0, 255) end
+    local r, g, b = q(col.R), q(col.G), q(col.B)
+    return r * 65536 + g * 256 + b, r, g, b
+end
+
 -- grid -> list of { size, center, corner, color } at the preview's exact spot
 local function toBlocks(g, n, b)
     local keys, colors = {}, {}
-    local function q(v) return math.clamp(math.round(v * 255 / C.snap) * C.snap, 0, 255) end
-    for i, cell in g do
-        if cell.alpha > 0.1 then
-            local cr, cg, cb = q(cell.color.R), q(cell.color.G), q(cell.color.B)
-            local key = cr * 65536 + cg * 256 + cb
+    for i = 1, n * n do
+        if g[i] then
+            local key, cr, cg, cb = quantize(g[i], g.snap or C.snap)
             keys[i] = key
             colors[key] = colors[key] or Color3.fromRGB(cr, cg, cb)
         end
@@ -386,12 +568,6 @@ local function voxelize(tris, points, n)
     for i, col in fill do vox[i] = col end
     for i = 1, W * H * D do if vox[i] then vox.n += 1 end end
     return vox
-end
-
-local function quantize(col, step)
-    local function q(v) return math.clamp(math.round(v * 255 / step) * step, 0, 255) end
-    local r, g, b = q(col.R), q(col.G), q(col.B)
-    return r * 65536 + g * 256 + b, r, g, b
 end
 
 -- 3D grid -> merged blocks in front of you, with the mesh's front facing you
@@ -646,6 +822,7 @@ local function glyph(ch)
     return px, hi - lo + 1
 end
 
+-- color: a Color3, or a function that gives each letter (by number) its own
 -- returns a grid like the mesh one (or nil if there is nothing to draw) and the letters it doesn't know
 local function textGrid(text, color, scale, flat)
     text = text:gsub("\r\n?", "\n"):gsub("<3", "♥"):gsub(":%)", "☺"):gsub(":%(", "☹")
@@ -663,14 +840,15 @@ local function textGrid(text, color, scale, flat)
         table.insert(lines, cur)
     end
 
-    local laid, width, unknown, tall = {}, 0, {}, false
+    local laid, width, unknown, tall, letter = {}, 0, {}, false, 0
     for _, l in lines do
         local px, x = {}, 0
         for ch in l:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
             local g, w = glyph(ch)
             if g then
                 tall = tall or ACCENT_OF[ch] ~= nil
-                for _, p in g do table.insert(px, { x + p[1], p[2] }) end
+                if w > 0 and ch ~= " " then letter += 1 end
+                for _, p in g do table.insert(px, { x + p[1], p[2], letter }) end
                 x += w + 1
             else
                 table.insert(unknown, ch)
@@ -685,7 +863,7 @@ local function textGrid(text, color, scale, flat)
         local off = (width - l.w) // 2 -- centered
         for _, p in l.px do
             local y = p[2] + (i - 1) * step
-            table.insert(all, { p[1] + off, y })
+            table.insert(all, { p[1] + off, y, p[3] })
             top, bottom = math.min(top, y), math.max(bottom, y)
         end
     end
@@ -700,7 +878,7 @@ local function textGrid(text, color, scale, flat)
                 local x, up = W - 1 - (p[1] * scale + sx), rows - 1 - ((p[2] - top) * scale + sy)
                 local i = up * W + x + 1 -- same index standing (up = y) and flat (up = z)
                 if not vox[i] then vox.n += 1 end
-                vox[i] = color
+                vox[i] = type(color) == "function" and color(p[3]) or color
             end
         end
     end
@@ -711,6 +889,29 @@ end
 local function makeBlocks(g, n, b)
     if g.W then return voxBlocks(g, b) end
     return toBlocks(g, n, b)
+end
+
+local DETAIL = { { "Full" }, { "High", 48, 60 }, { "Medium", 32, 150 }, { "Low", 20, 300 } } -- colors, smoothing
+local detail, dropBG = 2, false
+
+-- applies Detail and BG to a freshly read grid. Second result: a warning
+local function applyLooks(raw)
+    local g, note = raw, nil
+    if dropBG and raw.image then
+        g = cutBackground(raw)
+        if not g then g, note = raw, "No plain background found, so it was kept." end
+    end
+    local d = DETAIL[detail]
+    if d[2] then
+        local W, H, D = g.W or g.n, g.H or 1, g.D or g.n
+        local out = simplify(g, W, H, D, d[2], d[3])
+        for k, v in g do
+            if type(k) == "string" then out[k] = v end
+        end
+        out.snap = 1 -- the colors are final, don't round them again
+        g = out
+    end
+    return g, note
 end
 
 ---------------------------------------------------------------- preview
@@ -812,7 +1013,7 @@ local function waitFor(cond, timeout)
     repeat
         if cond() then return true end
         if stop then return false end
-        task.wait()
+        task.wait(C.burst and 0 or 0.03)
     until os.clock() > deadline
     return cond() and true or false
 end
@@ -825,8 +1026,119 @@ local function missingTools()
     return #miss > 0 and table.concat(miss, ", ") or nil
 end
 
+local report = "" -- how the last build went, for finding out why it was slow
+-- what this server turned out to need, kept for the next build: seconds between two uses of a tool (0 = no limit),
+-- gap = between two resizes of the same block, tests = how often each tool was tested
+local learned = { zone = nil, build = 0, shape = 0, brush = 0, gap = 0, tests = { build = 0, shape = 0, brush = 0 } }
+local TRY = { 0, 0.02, 0.04, 0.06, 0.1, 0.15, 0.25, 0.5 }
+
+-- every tool gets its own pace (0-1): up while the server keeps up, down when it ignores that tool.
+-- all: shared by the tools, so together they never send more than C.rate actions per second
+-- name: its limit in `learned`
+local function newPacer(all, name)
+    local lastDrop, lastGood, slot, trouble, roof = 0, 0, 0, 0, 1 -- roof: the pace that was too fast last time
+    local p = { pace = C.burst and 0.6 or 1 }
+    function p.good()
+        local now = os.clock()
+        -- quickly back to what worked before, then carefully further
+        p.pace = math.min(1, p.pace + math.min(now - lastGood, 0.5) * (p.pace < roof * 0.8 and 0.15 or 0.03))
+        lastGood, trouble = now, trouble * 0.9
+    end
+    function p.bad()
+        trouble = trouble * 0.9 + 0.1
+        -- one lost action now and then is normal, several close together means we are too fast
+        if not C.burst or trouble < 0.25 or os.clock() - lastDrop < 1 then return end
+        lastDrop, roof, p.pace = os.clock(), p.pace, math.max(0.02, p.pace * 0.6)
+    end
+    -- waits for this action's turn
+    function p.turn()
+        local now = os.clock()
+        local every = 1 / (C.rate * p.pace)
+        local least = name and C.burst and learned[name] or 0
+        if least > 0 then slot = math.max(slot + math.max(every, least), now) else slot = math.max(slot, now - 0.05) + every end
+        all.slot = math.max(all.slot, now - 0.05) + 1 / C.rate
+        local at = math.max(slot, all.slot)
+        if at > now then task.wait(at - now) end
+        return not stop
+    end
+    return p
+end
+
+-- one zone at a time, bottom first, snaking back and forth: every block being worked on is in reach
+local function zonesOf(todo, zone)
+    local zones, list = {}, {}
+    for _, k in todo do
+        local p = k.corner
+        local zx, zy, zz = p.X // zone, p.Y // C.minZone, p.Z // zone
+        local id = zx .. "," .. zy .. "," .. zz
+        local z = zones[id]
+        if not z then
+            z = { x = zx, y = zy, z = zz, lo = p, hi = p, far = p }
+            zones[id] = z
+            table.insert(list, z)
+        end
+        table.insert(z, k)
+        z.lo = Vector3.new(math.min(z.lo.X, p.X), math.min(z.lo.Y, p.Y), math.min(z.lo.Z, p.Z))
+        z.hi = Vector3.new(math.max(z.hi.X, p.X), math.max(z.hi.Y, p.Y), math.max(z.hi.Z, p.Z))
+        local mid = p + (k.size or Vector3.zero) / 2 -- big blocks reach further than their corner
+        z.far = Vector3.new(math.max(z.far.X, mid.X), 0, math.max(z.far.Z, mid.Z))
+    end
+    table.sort(list, function(m, n)
+        if m.y ~= n.y then return m.y < n.y end
+        if m.x ~= n.x then return m.x < n.x end
+        if m.x % 2 == 1 then return m.z > n.z end
+        return m.z < n.z
+    end)
+    for _, z in list do
+        z.size = zone
+        z.hover = Vector3.new((z.lo.X + z.far.X) / 2, z.hi.Y + C.hover, (z.lo.Z + z.far.Z) / 2)
+    end
+    return list
+end
+
+-- runs fn(fly, conns) while you float at the last fly(position), and always lets you go afterwards
+local function flying(fn)
+    local hover, conns, collide = nil, {}, {}
+    local function fly(p) hover = p end
+    local ok, a, b, c = pcall(function()
+        table.insert(conns, S.RunService.Stepped:Connect(function()
+            local ch = LP.Character
+            if not ch then return end
+            for _, p in ch:GetChildren() do
+                if p:IsA("BasePart") then
+                    if collide[p] == nil then collide[p] = p.CanCollide end
+                    p.CanCollide = false
+                end
+            end
+        end))
+        table.insert(conns, S.RunService.Heartbeat:Connect(function()
+            local hrp = alive()
+            if hrp and hover then
+                hrp.CFrame = CFrame.new(hover)
+                hrp.AssemblyLinearVelocity = Vector3.zero
+                hrp.AssemblyAngularVelocity = Vector3.zero
+            end
+        end))
+        return fn(fly, conns)
+    end)
+    hover = nil
+    for _, conn in conns do conn:Disconnect() end
+    for p, v in collide do pcall(function() p.CanCollide = v end) end
+    if not ok then error(a, 0) end
+    return a, b, c
+end
+
+-- rough build time in seconds
+local function estimate(blocks)
+    local actions = 0
+    for _, k in blocks do actions += k.size.X + k.size.Y + k.size.Z - 1 end -- place + paint + one per extra stud
+    if not C.burst then return (actions * (lag() + 0.03) + #blocks * C.delay) / C.workers * 1.1 + 2 end
+    return math.max(actions / (C.rate * 0.85), #blocks * (0.1 + lag() * 2) / C.workers) + #zonesOf(blocks, C.zone) * 0.2 + 2
+end
+
+-- onStatus(text, part done 0-1). mine: set that gets every brick this script placed
 -- returns: built, failed, reason
-local function runBuild(blocks, onStatus)
+local function runBuild(blocks, onStatus, mine)
     local bricks = workspace:FindFirstChild("Bricks")
     assert(bricks, "No Bricks folder, this game isn't supported")
     waitFor(function() return not missingTools() end, 10)
@@ -849,52 +1161,46 @@ local function runBuild(blocks, onStatus)
         return b and b.Parent and b or nil
     end
 
-    local hover, conns, collide = nil, {}, {}
-    local ok, a, b, c = pcall(function()
+    return flying(function(fly, conns)
         table.insert(conns, bricks.DescendantAdded:Connect(add))
         for _, o in bricks:GetDescendants() do add(o) end
-        table.insert(conns, S.RunService.Stepped:Connect(function()
-            local ch = LP.Character
-            if not ch then return end
-            for _, p in ch:GetChildren() do
-                if p:IsA("BasePart") then
-                    if collide[p] == nil then collide[p] = p.CanCollide end
-                    p.CanCollide = false
-                end
-            end
-        end))
-        table.insert(conns, S.RunService.Heartbeat:Connect(function()
-            local hrp = alive()
-            if hrp and hover then
-                hrp.CFrame = CFrame.new(hover)
-                hrp.AssemblyLinearVelocity = Vector3.zero
-                hrp.AssemblyAngularVelocity = Vector3.zero
-            end
-        end))
+
+        local all = { slot = 0 }
+        local build, shape, brush = newPacer(all, "build"), newPacer(all, "shape"), newPacer(all, "brush") -- Build, Shape and Paint tool
 
         local function tooBig(brick, want)
             local s = brick.Size
             return s.X > want.X + 0.1 or s.Y > want.Y + 0.1 or s.Z > want.Z + 0.1
         end
 
-        -- pace (0-1) goes up while the server keeps up and drops when it ignores us
-        local pace, gain, lastDrop, slot, trouble = 0.6, 0.02, 0, 0, 0
-        local function slower()
-            trouble = trouble * 0.9 + 0.1
-            -- one lost block now and then is normal, several close together means we are too fast
-            if trouble < 0.15 or os.clock() - lastDrop < 1 then return end
-            lastDrop, gain, pace = os.clock(), 0.004, math.max(0.15, pace * 0.6)
+        local FACES = { { "X", Enum.NormalId.Right }, { "Y", Enum.NormalId.Top }, { "Z", Enum.NormalId.Back } }
+        local burstOn = C.burst
+        local suspect = { build = 0, shape = 0, brush = 0 } -- actions a tool ignored since its last test
+        local zone, shrink, farBad = C.burst and learned.zone or C.burst and C.zone or C.minZone, false, 0
+        local stats = { sent = 0, answers = 0, wait = 0, partial = 0, failed = 0 }
+
+        -- how long to wait for an answer: measured, so a lost action doesn't cost seconds
+        local rtt
+        local function answered(since)
+            local t = os.clock() - since
+            rtt = rtt and rtt * 0.9 + t * 0.1 or t
+            stats.answers += 1
+            stats.wait += t
         end
-        -- waits for this action's turn, so no more than C.rate actions are sent per second
-        local function turn()
-            local now = os.clock()
-            slot = math.max(slot, now - 0.05) + 1 / (C.rate * pace)
-            if slot > now then task.wait(slot - now) end
-            return not stop
+        local function patience(times, least)
+            local long = 2 + lag() * 4
+            return C.burst and rtt and stats.answers > 5 and math.clamp(rtt * times, least, long) or long
         end
 
-        local FACES = { { "X", Enum.NormalId.Right }, { "Y", Enum.NormalId.Top }, { "Z", Enum.NormalId.Back } }
-        local burstOn, burstGood, burstBad = C.burst, 0, 0
+        -- something far away was ignored: probably out of reach, so use small zones from now on
+        -- z: the zone it was built from. Returns true when distance is the likely reason
+        local function ignored(block, z)
+            local off = block.corner + block.size / 2 - z.hover
+            if z.size <= C.minZone or math.max(math.abs(off.X), math.abs(off.Z)) <= C.minZone / 2 then return false end
+            farBad += 1
+            if farBad >= 2 and zone > C.minZone then zone, learned.zone, shrink = C.minZone, C.minZone, true end
+            return true
+        end
 
         local function sizeLeft(block)
             local br = brickOf(block)
@@ -903,41 +1209,42 @@ local function runBuild(blocks, onStatus)
             return math.max(0, math.round(w.X - s.X)) + math.max(0, math.round(w.Y - s.Y)) + math.max(0, math.round(w.Z - s.Z))
         end
 
-        -- fast way: every resize is sent right away. Returns how many were sent
+        -- fast way: every resize is sent without waiting for answers. Returns how many were sent
         local function sendGrow(block)
             local brick, sent = brickOf(block), 0
             if not brick then return 0 end
-            local s = brick.Size
+            local s, gap = brick.Size, learned.gap
             for _, f in FACES do
                 for _ = 1, math.round(block.size[f[1]] - s[f[1]]) do
-                    if not turn() then return sent end
+                    if sent > 0 and gap > 0 then task.wait(gap) end
+                    if not shape.turn() then return sent end
                     local ev, hrp = getTool("Shape"), alive()
                     if not ev or not hrp then return sent end
                     ours[brick] = true
                     ev:FireServer(brick, f[2], hrp.Position, "increase")
+                    stats.sent += 1
                     sent += 1
                 end
             end
             return sent
         end
 
-        -- waits until the sent resizes are in, or until nothing has changed for a while
-        local function waitGrow(block, sent)
+        -- waits until the sent resizes are in, or until nothing has changed for a while. Returns how many are missing
+        local function waitGrow(block)
             local left = sizeLeft(block)
-            local deadline = os.clock() + 2 + lag() * 4
+            local deadline = os.clock() + patience(8, 0.6)
             while left > 0 and not stop and os.clock() < deadline do
                 task.wait()
                 local now = sizeLeft(block)
-                if now < left then deadline = os.clock() + 1 + lag() * 4 end
+                if now < left then deadline = os.clock() + patience(5, 0.4) end
                 left = now
             end
-            if stop or sent < 2 then return end
-            if left == 0 then burstGood += 1 else burstBad += 1 end
-            if burstBad >= 4 and burstBad > burstGood then burstOn = false end -- this server wants them one by one
+            return left
         end
 
         -- safe way: one resize at a time
-        local function grow(block)
+        local function grow(block, z)
+            local last = 0
             for _, f in FACES do
                 local axis, face = f[1], f[2]
                 local misses = 0
@@ -947,18 +1254,27 @@ local function runBuild(blocks, onStatus)
                     if not brick then return false, "block disappeared" end
                     local before = brick.Size[axis]
                     if before >= block.size[axis] - 0.1 then break end
-                    if not turn() then return false, "stopped" end
+                    local early = C.burst and last + learned.gap - os.clock() or 0
+                    if early > 0 then task.wait(early) end
+                    if not shape.turn() then return false, "stopped" end
+                    last = os.clock()
                     local ev, hrp = getTool("Shape"), alive()
                     if not ev or not hrp then return false, "Shape tool missing" end
                     ours[brick] = true
                     ev:FireServer(brick, face, hrp.Position, "increase")
+                    stats.sent += 1
                     if waitFor(function()
                         local l = brickOf(block)
                         return l and l.Size[axis] > before + 0.5
-                    end, 2 + lag() * 4) then
+                    end, patience(10, 0.8)) then
                         misses = 0
+                        shape.good()
                     else
+                        if stop then return false, "stopped" end
+                        if ignored(block, z) then return false, "out of reach" end
+                        shape.bad()
                         misses += 1
+                        suspect.shape += 1
                         if misses >= 2 then return false, "server didn't resize" end
                     end
                 end
@@ -974,11 +1290,12 @@ local function runBuild(blocks, onStatus)
         end
 
         local function sendPaint(block)
-            if not turn() then return false, "stopped" end
+            if not brush.turn() then return false, "stopped" end
             local brick, ev, hrp = brickOf(block), getTool("Paint"), alive()
             if not brick then return false, "block disappeared" end
             if not ev or not hrp then return false, "Paint tool missing" end
             ev:FireServer(brick, Enum.NormalId.Left, hrp.Position, "both 🤝", block.color, "plastic", "")
+            stats.sent += 1
             painted[brick] = true
             return true
         end
@@ -991,7 +1308,14 @@ local function runBuild(blocks, onStatus)
                     local sent, why = sendPaint(block)
                     if not sent then return false, why end
                 end
-                if waitFor(function() return colorOk(block) end, 1.5 + lag() * 4) then return true end
+                if waitFor(function() return colorOk(block) end, math.min(patience(10, 1), 1.5 + lag() * 4)) then
+                    brush.good()
+                    return true
+                end
+                if not stop then
+                    brush.bad()
+                    suspect.brush += 1
+                end
                 if stop then return false, "stopped" end
             end
             return false, "server didn't paint"
@@ -999,16 +1323,29 @@ local function runBuild(blocks, onStatus)
 
         local function finished(block)
             local br = brickOf(block)
-            return br and painted[br] and (br.Size - block.size).Magnitude < 0.1 and colorOk(block)
+            if not br or (br.Size - block.size).Magnitude > 0.1 or not colorOk(block) then return false end
+            local c = block.color -- a color that new blocks don't have means it was painted, maybe before the script restarted
+            return painted[br] or math.abs(c.R - PLATE.R) + math.abs(c.G - PLATE.G) + math.abs(c.B - PLATE.B) > 0.1
         end
 
-        local function place(block, quick)
+        -- quick: send everything at once. sent() is called when only the server's answers are missing
+        local function place(block, quick, sent, z)
             if not brickOf(block) then
-                if not turn() then return false, "stopped" end
+                if not build.turn() then return false, "stopped" end
                 local ev = getTool("Build")
                 if not ev then return false, "Build tool missing" end
+                block.mine = true
                 ev:FireServer(workspace.Terrain, Enum.NormalId.Top, block.corner, "detailed")
-                if not waitFor(function() return brickOf(block) ~= nil end, 2 + lag() * 4) then
+                stats.sent += 1
+                local since = os.clock()
+                if waitFor(function() return brickOf(block) ~= nil end, patience(10, 1)) then
+                    answered(since)
+                    build.good()
+                else
+                    if not stop and not ignored(block, z) then
+                        build.bad()
+                        suspect.build += 1
+                    end
                     return false, "server didn't place (too far, block limit or no permission?)"
                 end
             end
@@ -1017,13 +1354,24 @@ local function runBuild(blocks, onStatus)
 
             local sized, why = true, nil
             if not tooBig(brick, block.size) then
-                if quick and burstOn and sizeLeft(block) > 0 then
-                    local sent = sendGrow(block)
-                    if not painted[brick] then sendPaint(block) end -- no need to wait for the resizes
-                    waitGrow(block, sent)
+                if quick and (burstOn or C.burst and sizeLeft(block) == 0) then
+                    for try = 1, 2 do
+                        sendGrow(block)
+                        if not painted[brick] then sendPaint(block) end -- no need to wait for the resizes
+                        if try == 1 then sent() end
+                        local left = waitGrow(block)
+                        if left == 0 then shape.good() end
+                        if left == 0 or stop or not brickOf(block) then break end
+                        -- the server skipped some, find out why
+                        stats.partial += 1
+                        if brickOf(block) ~= brick then burstOn = false break end -- resizing makes a new brick here, so only one by one works
+                        if ignored(block, z) then return false, "out of reach" end
+                        suspect.shape += 1
+                        shape.bad()
+                    end
                 end
                 brick = brickOf(block)
-                if brick and not tooBig(brick, block.size) then sized, why = grow(block) end
+                if brick and not tooBig(brick, block.size) then sized, why = grow(block, z) end
             end
             brick = brickOf(block)
             -- a late reply can grow a block one step too far, and that can't be undone: delete it and redo it
@@ -1042,8 +1390,126 @@ local function runBuild(blocks, onStatus)
 
         for _, k in blocks do k.key = key(k.corner) end
 
+        -- When a tool keeps ignoring us, measure how quickly it can be used: use it twice with less and less hurry
+        -- until both work. list[from...]: blocks nobody is working on, they get finished normally afterwards.
+        local function measure(name, list, from)
+            local function pick(want, skip)
+                for i = from, #list do
+                    if list[i] ~= skip and want(list[i]) then return list[i] end
+                end
+                return nil
+            end
+            local function use(tool, ...)
+                local ev = getTool(tool)
+                if ev then ev:FireServer(...) end
+            end
+            local function here() return alive().Position end
+            local function put(k)
+                k.mine = true
+                use("Build", workspace.Terrain, Enum.NormalId.Top, k.corner, "detailed")
+            end
+            local function placed(n) -- makes sure some test blocks exist
+                for i = from, math.min(#list, from + n - 1) do
+                    local k = list[i]
+                    if not brickOf(k) and not stop then
+                        put(k)
+                        waitFor(function() return brickOf(k) ~= nil end, 1)
+                        task.wait(0.3)
+                    end
+                end
+            end
+            local function resize(k, skip)
+                local br = brickOf(k)
+                for _, f in FACES do
+                    local need = math.round(k.size[f[1]] - br.Size[f[1]])
+                    if need > skip then
+                        ours[br] = true
+                        return use("Shape", br, f[2], here(), "increase")
+                    end
+                    skip -= math.max(0, need)
+                end
+            end
+            -- first(), pause, second(): returns the shortest pause where both worked, false when none did, nil when it can't be tested
+            local function find(prepare)
+                for _, pause in TRY do
+                    for _ = 1, 2 do
+                        task.wait(0.55) -- so the last test can't get in the way
+                        if stop then return nil end
+                        local first, second, okA, okB = prepare()
+                        if not first then return nil end
+                        local at = os.clock()
+                        first()
+                        if pause > 0 then task.wait(pause) end
+                        local real = os.clock() - at -- waits end on a frame, so it's a bit longer than asked
+                        second()
+                        waitFor(function() return okA() and okB() end, patience(6, 0.5))
+                        if okA() and okB() then return pause > 0 and real * 1.1 + 0.005 or 0 end
+                        if okA() or okB() then break end -- both lost: something else went wrong, try once more
+                    end
+                end
+                return false
+            end
+
+            if name == "build" then
+                return find(function()
+                    local a = pick(function(k) return not brickOf(k) end)
+                    local b = a and pick(function(k) return not brickOf(k) end, a)
+                    if not b then return nil end
+                    return function() put(a) end, function() put(b) end, function() return brickOf(a) end, function() return brickOf(b) end
+                end)
+            elseif name == "brush" then
+                placed(10)
+                return find(function()
+                    local function plain(k) return brickOf(k) and not painted[brickOf(k)] and not colorOk(k) end
+                    local a = pick(plain)
+                    local b = a and pick(plain, a)
+                    if not b then return nil end
+                    local function color(k) return function() use("Paint", brickOf(k), Enum.NormalId.Left, here(), "both 🤝", k.color, "plastic", "") end end
+                    return color(a), color(b), function() return colorOk(a) end, function() return colorOk(b) end
+                end)
+            end
+            placed(6)
+            local tool = find(function()
+                local a = pick(function(k) return sizeLeft(k) > 0 end)
+                local b = a and pick(function(k) return sizeLeft(k) > 0 end, a)
+                if not b then return nil end
+                local la, lb = sizeLeft(a), sizeLeft(b)
+                return function() resize(a, 0) end, function() resize(b, 0) end, function() return sizeLeft(a) < la end, function() return sizeLeft(b) < lb end
+            end)
+            local one = find(function()
+                local a = pick(function(k) return sizeLeft(k) > 1 end)
+                if not a then return nil end
+                local la = sizeLeft(a)
+                return function() resize(a, 0) end, function() resize(a, 1) end, function() return sizeLeft(a) < la end, function() return sizeLeft(a) < la - 1 end
+            end)
+            return tool, one
+        end
+
+        -- true when it's time to stop and measure
+        local function suspicious()
+            if not C.burst then return nil end
+            for _, name in { "build", "shape", "brush" } do
+                if suspect[name] >= (learned.tests[name] >= 1 and 15 or 3) and learned.tests[name] < 2 then return name end
+            end
+            return nil
+        end
+        local function test(name, list, from)
+            onStatus("Checking how fast the " .. (name == "brush" and "paint" or name) .. " tool can go...")
+            local good, limit, one = pcall(measure, name, list, from)
+            suspect[name] = 0
+            learned.tests[name] += limit and 1 or 0.25
+            if good and one == false then burstOn = false end -- only one by one works here
+            if not good or not limit then return end -- not possible with these blocks, maybe later
+            learned[name] = limit
+            local p = name == "build" and build or name == "shape" and shape or brush
+            if limit > 0 then p.pace = 1 end -- the limit is known now, so no more guessing
+            if name == "shape" and one then learned.gap = one > limit and one or 0 end
+        end
+
         local pending, done, inRow, fatal, reasons = {}, 0, 0, nil, {}
         for _, k in blocks do -- continuing a build: don't even visit what is already right
+            local br = brickOf(k)
+            k.mine = br and mine and mine[br] or nil
             k.ok = finished(k) and true or false
             if k.ok then done += 1 else table.insert(pending, k) end
         end
@@ -1052,69 +1518,39 @@ local function runBuild(blocks, onStatus)
         local function timeLeft()
             local built = done - skipped
             if built < 5 then return "" end
-            local left = math.ceil((os.clock() - began) / built * (#blocks - done))
-            return left >= 60 and (", about %dm %ds left"):format(left // 60, left % 60) or (", about %ds left"):format(left)
-        end
-
-        -- one zone at a time, bottom first, snaking back and forth: every block being worked on is in reach
-        local zone, shrink, farGood, farBad = C.zone, false, 0, 0
-        local function zonesOf(todo)
-            local zones, list = {}, {}
-            for _, k in todo do
-                local p = k.corner
-                local zx, zy, zz = p.X // zone, p.Y // C.minZone, p.Z // zone
-                local id = zx .. "," .. zy .. "," .. zz
-                local z = zones[id]
-                if not z then
-                    z = { x = zx, y = zy, z = zz, lo = p, hi = p }
-                    zones[id] = z
-                    table.insert(list, z)
-                end
-                table.insert(z, k)
-                z.lo = Vector3.new(math.min(z.lo.X, p.X), math.min(z.lo.Y, p.Y), math.min(z.lo.Z, p.Z))
-                z.hi = Vector3.new(math.max(z.hi.X, p.X), math.max(z.hi.Y, p.Y), math.max(z.hi.Z, p.Z))
-            end
-            table.sort(list, function(m, n)
-                if m.y ~= n.y then return m.y < n.y end
-                if m.x ~= n.x then return m.x < n.x end
-                if m.x % 2 == 1 then return m.z > n.z end
-                return m.z < n.z
-            end)
-            return list
+            return ", about " .. clockText((os.clock() - began) / built * (#blocks - done)) .. " left"
         end
 
         for pass = 1, C.retries + 1 do
             if #pending == 0 or stop or fatal then break end
-            local failedNow, running = {}, 0
+            local failedNow, running, unsent = {}, 0, 0
             reasons = {}
 
-            local function work(block)
-                local good, res, why = pcall(place, block, pass <= 2)
-                local off = block.corner - hover
-                local far = math.max(math.abs(off.X), math.abs(off.Z)) > C.minZone / 2
+            local function work(block, z)
+                local waiting = true
+                local function sent()
+                    if waiting then waiting = false unsent -= 1 end
+                end
+                local good, res, why = pcall(place, block, pass <= 2, sent, z)
+                sent()
                 if good and res then
                     block.ok = true
                     done += 1
                     inRow = 0
-                    pace, trouble = math.min(1, pace + gain), trouble * 0.9
-                    if far then farGood += 1 end
                 else
                     why = tostring(good and why or res)
                     reasons[why] = (reasons[why] or 0) + 1
-                    if not stop then slower() end
-                    if not brickOf(block) then
-                        inRow += 1
-                        if far then farBad += 1 end
-                    end
-                    if zone > C.minZone and farBad >= 4 and farBad > farGood then -- out of reach: use small zones
-                        zone, shrink, inRow, pace = C.minZone, true, 0, 0.6
+                    if not brickOf(block) then inRow += 1 end
+                    if not stop then
+                        stats.failed += 1
+                        if ignored(block, z) then inRow = 0 end
                     end
                     if inRow >= C.giveUp and not stop then fatal = "Too many failures in a row" end
                     table.insert(failedNow, block)
                 end
                 if os.clock() - lastText > 0.1 or done == #blocks then
                     lastText = os.clock()
-                    onStatus(("%sBuilt %d / %d%s%s"):format(pass > 1 and "Fixing (pass " .. pass .. "): " or "", done, #blocks, #failedNow > 0 and ", " .. #failedNow .. " to retry" or "", timeLeft()))
+                    onStatus(("%sBuilt %d / %d%s%s"):format(pass > 1 and "Fixing (pass " .. pass .. "): " or "", done, #blocks, #failedNow > 0 and ", " .. #failedNow .. " to retry" or "", timeLeft()), done / #blocks)
                 end
                 if C.delay > 0 then task.wait(C.delay) end
                 running -= 1
@@ -1122,14 +1558,14 @@ local function runBuild(blocks, onStatus)
 
             local todo = pending
             while #todo > 0 and not stop and not fatal do
-                local list = zonesOf(todo)
+                local list = zonesOf(todo, zone)
                 todo, shrink = {}, false
                 for _, z in list do
                     if stop or fatal then break end
                     local nextOne = 1
                     if not shrink then
                         table.sort(z, function(m, n) return m.corner.Y < n.corner.Y end)
-                        hover = Vector3.new((z.lo.X + z.hi.X) / 2, z.hi.Y + C.hover, (z.lo.Z + z.hi.Z) / 2)
+                        fly(z.hover)
                         task.wait(0.12 + lag()) -- let the server see the new position before building
                     end
                     while nextOne <= #z and not stop and not fatal and not shrink do
@@ -1140,18 +1576,22 @@ local function runBuild(blocks, onStatus)
                             elseif not stop then
                                 fatal = "Character or tools didn't come back"
                             end
-                        elseif running < math.max(1, math.ceil(C.workers * pace / pass)) then -- slower on every retry pass
+                        elseif suspicious() then
+                            if running > 0 then task.wait() else test(suspicious(), z, nextOne) end
+                        elseif running < math.max(1, 2 // pass, math.ceil(C.workers * math.min(build.pace, shape.pace, brush.pace) / pass)) then -- slower on every retry pass
                             running += 1
+                            unsent += 1
                             nextOne += 1
-                            task.spawn(work, z[nextOne - 1])
+                            task.spawn(work, z[nextOne - 1], z)
                         else
                             task.wait()
                         end
                     end
-                    while running > 0 do task.wait() end
+                    while unsent > 0 do task.wait() end -- the answers can come in while flying to the next zone
                     for i = nextOne, #z do table.insert(todo, z[i]) end -- only when the zones just got smaller
                 end
             end
+            while running > 0 do task.wait() end
             -- late server replies can still change finished blocks, so check them all again
             if not stop and not fatal then
                 task.wait(0.5 + lag() * 4)
@@ -1192,58 +1632,165 @@ local function runBuild(blocks, onStatus)
             pending = failedNow
         end
 
+        if mine then
+            if stop then task.wait(0.3 + lag() * 2) end -- blocks that were still on their way
+            for _, k in blocks do
+                local br = brickOf(k)
+                if br and k.mine then mine[br] = true end
+            end
+        end
+
         local top, count = nil, 0
         for why, n in reasons do
             if n > count then top, count = why, n end
         end
+        local spent = math.max(0.1, os.clock() - began)
+        report = ("%d blocks in %.1fs, %.0f actions/s, answer %.0f ms, ping %.0f ms, partial %d, failed %d, zone %d, gap %.2f, tool limits %.2f/%.2f/%.2f, together %s, pace %.2f/%.2f/%.2f, workers %d"):format(
+            done - skipped, spent, stats.sent / spent, stats.wait / math.max(1, stats.answers) * 1000, lag() * 1000, stats.partial, stats.failed, zone,
+            learned.gap, learned.build, learned.shape, learned.brush, burstOn and "yes" or "no", build.pace, shape.pace, brush.pace, C.workers)
         if fatal then top = fatal .. (top and " - " .. top or "") end
         return done, #blocks - done, top
     end)
 
-    -- always runs, so you never stay frozen or noclipped after an error
-    hover = nil
-    for _, conn in conns do conn:Disconnect() end
-    for p, v in collide do pcall(function() p.CanCollide = v end) end
-    if not ok then error(a, 0) end
-    return a, b, c
+end
+
+-- deletes bricks from a set made by runBuild. returns: removed, left
+local function runRemove(mine, onStatus)
+    if not getTool("Delete") then error("You need the Delete tool for this", 0) end
+    local todo = {}
+    for br in mine do
+        if br.Parent then table.insert(todo, { brick = br, corner = br.Position - br.Size / 2 }) else mine[br] = nil end
+    end
+    local total, gone = #todo, 0
+    return flying(function(fly)
+        local pacer = newPacer({ slot = 0 })
+        for _ = 1, 3 do
+            if stop or #todo == 0 then break end
+            local left = {}
+            for _, z in zonesOf(todo, C.minZone) do
+                if stop then break end
+                fly(z.hover)
+                task.wait(0.12 + lag())
+                for _, k in ipairs(z) do -- ipairs: zones also hold x, y, z...
+                    if not waitFor(function() return getTool("Delete") ~= nil end, 20) or not pacer.turn() then break end
+                    local ev, hrp = getTool("Delete"), alive()
+                    if ev and hrp then ev:FireServer(k.brick, hrp.Position) end
+                end
+                local function waiting()
+                    local n = 0
+                    for _, k in ipairs(z) do if k.brick.Parent then n += 1 end end
+                    return n
+                end
+                local n = waiting()
+                local deadline = os.clock() + 1 + lag() * 4
+                while n > 0 and not stop and os.clock() < deadline do
+                    task.wait()
+                    local now = waiting()
+                    if now < n then n, deadline = now, os.clock() + 0.5 + lag() * 4 end
+                end
+                for _, k in ipairs(z) do
+                    if k.brick.Parent then
+                        table.insert(left, k)
+                        pacer.bad()
+                    else
+                        mine[k.brick] = nil
+                        gone += 1
+                        pacer.good()
+                    end
+                end
+                onStatus(("Removed %d / %d"):format(gone, total), gone / total)
+            end
+            if not stop then todo = left end
+        end
+        return gone, total - gone
+    end)
 end
 --ENGINE-END
+
+local jobs = {} -- finished or stopped builds, newest last: { grid, base, mine = set of bricks }
+
+local function goBack()
+    local hrp = alive()
+    if C.goBack and hrp and home then
+        hrp.AssemblyLinearVelocity = Vector3.zero
+        hrp.CFrame = home
+    end
+end
+
+-- runs fn in the background with the progress bar on; errors end up in the status text
+local function job(fn)
+    busy, stop = true, false
+    home = myCFrame() or home
+    task.spawn(function()
+        fill.Size, bar.Visible = UDim2.fromScale(0, 1), true
+        local ok, err = pcall(fn)
+        if not ok then st("Error: " .. tostring(err), BAD) end
+        bar.Visible = false
+        busy = false
+    end)
+end
 
 local function auto()
     if busy then return end
     if not lastGrid then return st("Press Import first so there is a preview to build.", WARN) end
-    busy, stop = true, false
-    home = myCFrame() or home
-
-    task.spawn(function()
+    job(function()
         local allGood = false
         local ok, err = pcall(function()
-            local blocks = makeBlocks(lastGrid, curN, lastBase)
+            local blocks, began = makeBlocks(lastGrid, curN, lastBase), os.clock()
             assert(#blocks > 0, "Nothing to build, it's fully transparent")
             st("Starting...")
             if model then model.Parent = nil end
-            local done, failed, why = runBuild(blocks, st)
-            if stop then return st(("Stopped at %d / %d. Press Auto Build to continue."):format(done, #blocks), WARN) end
-            allGood = failed == 0
-            local hrp = alive()
-            if C.goBack and hrp and home then
-                hrp.AssemblyLinearVelocity = Vector3.zero
-                hrp.CFrame = home
+            local this = jobs[#jobs]
+            if not this or this.grid ~= lastGrid or this.base ~= lastBase then
+                this = { grid = lastGrid, base = lastBase, mine = {} }
+                table.insert(jobs, this)
             end
+            local done, failed, why = runBuild(blocks, progress, this.mine)
+            local mode = speedB.Text:gsub("Speed: ", "")
+            report = ("[BluePrint] %s: %s%s"):format(mode, report, why and ", problem: " .. why or "")
+            print(report)
+            pcall(function() setclipboard(report) end)
+            if stop then return st(("Stopped at %d / %d. Press Auto Build to continue, or Undo to remove it."):format(done, #blocks), WARN) end
+            allGood = failed == 0
+            goBack()
             if allGood then
-                st(("Done: all %d blocks built."):format(done), GOOD)
+                st(("Done: all %d blocks built in %s. Speed report copied."):format(done, clockText(os.clock() - began)), GOOD)
             else
                 st(("Built %d, failed %d: %s. Press Auto Build to retry."):format(done, failed, why or "unknown"), WARN)
             end
         end)
-        if not ok then st("Error: " .. tostring(err), BAD) end
         if allGood or not gui.Parent then
             clear()
             if model then model:Destroy() model = nil end
         elseif model then
             model.Parent = workspace
         end
-        busy = false
+        if not ok then error(err, 0) end
+    end)
+end
+
+local sure = 0
+local function undo()
+    if busy then return end
+    local last = jobs[#jobs]
+    while last and not next(last.mine) do
+        table.remove(jobs)
+        last = jobs[#jobs]
+    end
+    if not last then return st("Nothing to undo. It only removes blocks built since the script started.", WARN) end
+    if os.clock() > sure then
+        local n = 0
+        for _ in last.mine do n += 1 end
+        sure = os.clock() + 4
+        return st(("Delete your last build (%d blocks)? Press Undo again."):format(n), WARN)
+    end
+    sure = 0
+    job(function()
+        st("Removing...")
+        local gone, left = runRemove(last.mine, progress)
+        if stop then return st(("Stopped, %d removed. Press Undo to continue."):format(gone), WARN) end
+        goBack()
+        st(left == 0 and ("Removed %d blocks."):format(gone) or ("Removed %d, %d wouldn't go. Press Undo to retry."):format(gone, left), left == 0 and GOOD or WARN)
     end)
 end
 
@@ -1289,6 +1836,17 @@ local function fetchDecals(add)
 end
 
 ---------------------------------------------------------------- import
+-- (re)draws the preview of lastRaw at lastBase with the current Detail and BG
+local function show()
+    local g, note = applyLooks(lastRaw)
+    local blocks = makeBlocks(g, curN, lastBase)
+    clear()
+    lastGrid = g
+    preview(blocks, nil, curN, lastBase, g.D ~= nil)
+    local what = g.D and ("3D %dx%dx%d"):format(g.W, g.H, g.D) or ("%dx%d"):format(curN, curN)
+    return ("%s, %d blocks, about %s."):format(what, #blocks, clockText(estimate(blocks))), note
+end
+
 local function import()
     if busy then return end
     local id = tonumber(idBox.Text:match("%d+") or "")
@@ -1320,19 +1878,21 @@ local function import()
         clear()
         curN = n
         if g then
-            local blocks = makeBlocks(g, n, b)
-            if #blocks == 0 then
-                lastGrid, lastBase = nil, nil
+            local empty = true
+            for k in g do
+                if type(k) == "number" then empty = false break end
+            end
+            if empty then
+                lastRaw, lastGrid, lastBase = nil, nil, nil
                 return st("That image is fully transparent.", BAD)
             end
-            lastGrid, lastBase = g, b
+            lastRaw, lastBase = g, b
             addRecent(id)
-            preview(blocks, found, n, b, depth ~= nil)
-            local what = depth and ("3D %dx%dx%d"):format(g.W, g.H, g.D) or ("%dx%d"):format(n, n)
-            local note = rough > 0 and " Locked mesh, so the shape is rough." or #blocks > 3000 and " That's a lot, a smaller size is faster." or ""
-            st(("Preview ready: %s, %d blocks.%s Press Auto Build."):format(what, #blocks, note), note ~= "" and WARN or GOOD)
+            local info, note = show()
+            if rough > 0 then note = "Locked mesh, so the shape is rough." end
+            st(("Preview ready: %s %sPress Auto Build."):format(info, note and note .. " " or ""), note and WARN or GOOD)
         else
-            lastGrid, lastBase = nil, nil
+            lastRaw, lastGrid, lastBase = nil, nil, nil
             warn("[BluePrint] can't read " .. id .. ": " .. tostring(err))
             if kind == "image" then preview(nil, found, n, b) end
             st("Can't read this ID, so it can't be built: " .. tostring(err), WARN)
@@ -1346,17 +1906,17 @@ local function importText()
     if busy then return end
     busy = true
     local ok, err = pcall(function()
-        local g, unknown = textGrid(textBox.Text, textColor, size // 16, not upright)
+        local g, unknown = textGrid(textBox.Text, textColor, math.max(1, size // 16), not upright)
         if not g then return st("Type some text first.", BAD) end
         local b = groundCFrame(size, g.D)
         if not b then return st("Your character isn't loaded yet.", BAD) end
         clear()
         curN = size
         local blocks = makeBlocks(g, size, b)
-        lastGrid, lastBase = g, b
+        lastRaw, lastGrid, lastBase = nil, g, b
         preview(blocks, nil, size, b, true)
         local skipped = #unknown > 0 and " Skipped: " .. table.concat(unknown, " ") .. "." or ""
-        st(("Text ready: %d studs wide, %d blocks.%s Press Auto Build."):format(g.W, #blocks, skipped), #unknown > 0 and WARN or GOOD)
+        st(("Text ready: %d studs wide, %d blocks, about %s.%s Press Auto Build."):format(g.W, #blocks, clockText(estimate(blocks)), skipped), #unknown > 0 and WARN or GOOD)
     end)
     busy = false
     if not ok then st("Error: " .. tostring(err), BAD) end
@@ -1406,26 +1966,85 @@ for n, t in tabs do
     end)
 end
 refreshB.Activated:Connect(showDecals)
-local sizes = { [16] = b16, [32] = b32, [64] = b64, [128] = b128 }
-for n, b in sizes do
-    b.Activated:Connect(function()
-        size = n
-        for m, o in sizes do o.BackgroundColor3 = m == n and ACCENT or PANEL end
+
+-- settings are remembered between runs (when the executor can save files)
+local SETTINGS = "BluePrintSettings.json"
+-- name, blocks at once, pause, actions per second, send resizes together. Old = how the first version built, to compare
+local speeds = { { "Safe", 3, 0.1, 40, false }, { "Normal", C.workers, C.delay, C.rate, C.burst }, { "Fast", 32, 0, 400, true }, { "Old", 4, 0, math.huge, false } }
+local speed = 2
+local function save()
+    pcall(function()
+        writefile(SETTINGS, S.HttpService:JSONEncode({ size = size, speed = speed, up = upright, detail = detail, bg = dropBG }))
     end)
 end
 
+local function setSize(n)
+    size = math.clamp(math.round(n / 2) * 2, 8, 128) -- even, so blocks line up with the stud grid
+    for m, o in sizes do o.BackgroundColor3 = m == size and ACCENT or PANEL end
+    sizeBox.Text = sizes[size] and "" or tostring(size)
+    sizeBox.BackgroundColor3 = sizes[size] and PANEL or ACCENT
+end
+local function setSpeed(i)
+    speed = i
+    local v = speeds[i]
+    C.workers, C.delay, C.rate, C.burst, speedB.Text = v[2], v[3], v[4], v[5], "Speed: " .. v[1]
+end
+local function setUp(v) upright, dirB.Text = v, v and "Direction: Up" or "Direction: Flat" end
+local function setDetail(i) detail, detailB.Text = i, "Detail: " .. DETAIL[i][1] end
+local function setBG(v) dropBG, bgB.Text = v, v and "BG: Remove" or "BG: Keep" end
+
+local okS, saved = pcall(function() return S.HttpService:JSONDecode(readfile(SETTINGS)) end)
+if not okS or type(saved) ~= "table" then saved = {} end
+setSize(type(saved.size) == "number" and saved.size or 16)
+setSpeed(speeds[saved.speed] and saved.speed or 2)
+setUp(saved.up == true)
+setDetail(DETAIL[saved.detail] and saved.detail or 2)
+setBG(saved.bg == true)
+
+for n, b in sizes do
+    b.Activated:Connect(function() setSize(n) save() end)
+end
+sizeBox.FocusLost:Connect(function()
+    local n = tonumber(sizeBox.Text:match("%d+") or "")
+    setSize(n or size)
+    save()
+    if n then st(("Size set to %d (8 to 128, even numbers)."):format(size)) end
+end)
+
+-- Detail and BG change the preview right away, no new import needed
+local function relook()
+    save()
+    if not lastRaw or not model then return end
+    busy = true
+    local ok, info, note = pcall(show)
+    busy = false
+    if not ok then return st("Error: " .. tostring(info), BAD) end
+    st(("%s %sPress Auto Build."):format(info, note and note .. " " or ""), note and WARN or GOOD)
+end
+detailB.Activated:Connect(function()
+    if busy then return end
+    setDetail(detail % #DETAIL + 1)
+    relook()
+end)
+bgB.Activated:Connect(function()
+    if busy then return end
+    setBG(not dropBG)
+    relook()
+end)
+
 dirB.Activated:Connect(function()
     if busy then return end
-    upright = not upright
-    dirB.Text = upright and "Direction: Up" or "Direction: Flat"
+    setUp(not upright)
+    save()
     clear()
-    lastGrid, lastBase = nil, nil
+    lastRaw, lastGrid, lastBase = nil, nil, nil
     st("Direction changed. Press Import again.")
 end)
 
 importB.Activated:Connect(function() if tab == "Text" then importText() else import() end end)
 autoB.Activated:Connect(auto)
 stopB.Activated:Connect(halt)
+undoB.Activated:Connect(undo)
 
 moveB.Activated:Connect(function()
     if busy then return end
@@ -1448,17 +2067,15 @@ rotateB.Activated:Connect(function() shift(function(b) return b * CFrame.Angles(
 upB.Activated:Connect(function() shift(function(b) return b + Vector3.new(0, 1, 0) end) end)
 downB.Activated:Connect(function() shift(function(b) return b - Vector3.new(0, 1, 0) end) end)
 
-local speeds, speed = { { "Safe", 3, 0.1, 40, false }, { "Normal", C.workers, C.delay, C.rate, C.burst }, { "Fast", 32, 0, 250, true } }, 2
 speedB.Activated:Connect(function()
-    speed = speed % #speeds + 1
-    local v = speeds[speed]
-    C.workers, C.delay, C.rate, C.burst, speedB.Text = v[2], v[3], v[4], v[5], "Speed: " .. v[1]
+    setSpeed(speed % #speeds + 1)
+    save()
 end)
 
 clearB.Activated:Connect(function()
     if busy then return end
     clear()
-    lastGrid, lastBase = nil, nil
+    lastRaw, lastGrid, lastBase = nil, nil, nil
     st("Cleared.")
 end)
 
