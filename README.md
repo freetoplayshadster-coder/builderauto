@@ -59,6 +59,7 @@ With [Lune](https://github.com/lune-org/lune), from this folder:
 lune run tests/ui
 lune run tests/servers
 lune run tests/bench
+lune run tests/monkey
 ```
 
 They run the real script on a simulated game, so they can't prove how fast the real server is.
