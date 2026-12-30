@@ -29,6 +29,8 @@ You need the Build, Shape and Paint tools. Delete is needed for Undo and for fix
 | Style | Changes the colors: Vivid, Bright, Dark, Gray, Sepia, Invert |
 | Left, Right, Away, Near, Up, Down, Rotate | Move the preview one stud, or turn it |
 | Colors | For text and shapes: click one, type a code like `#ff8800`, or **My picture** to put the last imported picture on it |
+| Mirror | Flips the preview left to right |
+| x1 | Repeats the build 2, 3, 5 or 10 times in a row |
 | Guard | After building, keeps watching and puts back blocks that get deleted or changed, until you press Stop |
 | Undo | Deletes your last build. Only touches blocks this script placed |
 | Right Shift | Hides or shows the menu |

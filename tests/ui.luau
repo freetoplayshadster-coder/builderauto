@@ -512,6 +512,41 @@ test("every maze has a way through", {}, function(W)
     end
 end)
 
+test("mirror and copies", {}, function(W, ui)
+    W.import(6) -- red left, blue right
+    local function side(x) -- the color at the left (-1) or right (1) end, near the player
+        local best, col = -math.huge, nil
+        for _, k in W.raw(W.api.state().model).kids do
+            local p = k.CFrame.Position
+            local score = p.X * x + p.Z * .1
+            if score > best then best, col = score, k.Color end
+        end
+        return col.R > .6 and "red" or col.B > .6 and "blue" or "?", best
+    end
+    ok("before", side(-1) == "red" and side(1) == "blue")
+    W.press(ui.mirror)
+    ok("mirrored", side(-1) == "blue" and side(1) == "red", `{side(-1)} {side(1)}`)
+    W.press(ui.mirror)
+    for _, n in { 2, 3 } do W.press(ui.copies) ok("x" .. n, ui.copies.Text == "x" .. n) end
+    local s = W.press(ui.auto)
+    ok("three built", s:find("^Done") and count(W) == 3 * 256, `{s} {count(W)}`)
+    local lo, hi = math.huge, -math.huge
+    for b in W.all do lo = math.min(lo, b.SPos.X - b.SSize.X / 2) hi = math.max(hi, b.SPos.X + b.SSize.X / 2) end
+    ok("next to each other", hi - lo == 48, hi - lo)
+    local wrong, extra = W.built()
+    ok("copies match", wrong == 0 and extra == 0, `{wrong} {extra}`)
+    -- odd sizes, turned, mirrored and copied: still on whole studs
+    W.press(ui.undo) W.press(ui.undo)
+    W.press(ui.tabs.Shapes) W.press(ui.mirror) W.press(child(ui.shapes, "Heart")) W.press(ui.rotate)
+    s = W.press(ui.auto)
+    wrong, extra = W.built()
+    ok("turned copies match", s:find("^Done") and wrong == 0 and extra == 0, `{s} {wrong} {extra}`)
+    for b in W.all do
+        local low = b.SPos - b.SSize / 2
+        if (low - V3.new(math.round(low.X), math.round(low.Y), math.round(low.Z))).Magnitude > .01 then ok("on the grid", false, low) break end
+    end
+end)
+
 local mine = {}
 test("save a build", { files = mine }, function(W, ui)
     W.press(ui.tabs.Saves)

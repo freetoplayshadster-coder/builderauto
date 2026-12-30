@@ -268,7 +268,7 @@ return { C = C, toBlocks = toBlocks, makeBlocks = makeBlocks, voxBlocks = voxBlo
     report = function() return report end, learned = learned, run = runBuild, remove = runRemove, stop = function(v) stop = v end, up = function(v) upright = v end,
     state = function() return { busy = busy, status = statusL.Text, grid = lastGrid, base = lastBase, model = model, size = size, n = curN, raw = lastRaw } end,
     ui = { id = idBox, text = textBox, sizes = sizes, sizeBox = sizeBox, import = importB, auto = autoB, stop = stopB, undo = undoB, move = moveB, clear = clearB,
-        rotate = rotateB, up = upB, down = downB, dir = dirB, speed = speedB, detail = detailB, bg = bgB, tabs = tabs, list = list, saveBox = saveBox, save = saveB, guard = guardB, hex = hexBox, picture = pictureB, wipe = wipeB, board = boardB, saves = saveList, shapes = shapeList, thick = thickB, style = styleB, left = leftB, right = rightB, far = farB, near = nearB, main = main, scale = scale, gui = gui, close = closeB, bar = bar, fill = fill, swatches = colorRow } }]]
+        rotate = rotateB, up = upB, down = downB, dir = dirB, speed = speedB, detail = detailB, bg = bgB, tabs = tabs, list = list, saveBox = saveBox, save = saveB, mirror = mirrorB, copies = copiesB, guard = guardB, hex = hexBox, picture = pictureB, wipe = wipeB, board = boardB, saves = saveList, shapes = shapeList, thick = thickB, style = styleB, left = leftB, right = rightB, far = farB, near = nearB, main = main, scale = scale, gui = gui, close = closeB, bar = bar, fill = fill, swatches = colorRow } }]]
     local W = { stats = stats, all = all, me = me, hum = hum, hrp = hrp, respawn = spawnChar, at = at, files = files, ws = ws, gui = gui, wait = T.wait, now = function() return now end }
     local chunk = luau.load(luau.compile(src, { optimizationLevel = 1, debugLevel = 2 }), { environment = env, injectGlobals = true, debugName = "script" })
     T.spawn(function() W.api = chunk() end)
@@ -282,7 +282,7 @@ return { C = C, toBlocks = toBlocks, makeBlocks = makeBlocks, voxBlocks = voxBlo
         local fin, t0 = false, now
         running = true
         T.spawn(function() f() fin = true end)
-        while not fin do local e = pop() now = math.max(now, e.t) e.f() if now - t0 > 20000 then error("sim hang") end end
+        while not fin do local e = pop() now = math.max(now, e.t) e.f() if now - t0 > (opt.longest or 20000) then error("sim hang: " .. W.api.state().status) end end
         return now - t0
     end
     function W.settle() W.go(function() T.wait(5) end) end

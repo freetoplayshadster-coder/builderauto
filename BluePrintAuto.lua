@@ -235,8 +235,8 @@ r = row()
 local buildRow = r
 local autoB, stopB = btn("2. Auto Build", Color3.fromRGB(200, 120, 40), r, true), btn("Stop", Color3.fromRGB(170, 60, 60), r, true)
 local moveRow, moveB, clearB, undoB, guardB = buttons({ "Move", "Clear", "Undo", "Guard" }, 10)
-local nudgeRow, rotateB, upB, downB = buttons({ "Rotate", "Up", "Down" })
-local slideRow, leftB, rightB, farB, nearB = buttons({ "Left", "Right", "Away", "Near" }, 10)
+local nudgeRow, rotateB, mirrorB, upB, downB = buttons({ "Rotate", "Mirror", "Up", "Down" }, 10)
+local slideRow, leftB, rightB, farB, nearB, copiesB = buttons({ "Left", "Right", "Away", "Near", "x1" }, 10)
 local bar = round(new("Frame", { Size = UDim2.new(1, 0, 0, 6), BackgroundColor3 = PANEL, BorderSizePixel = 0, Visible = false, LayoutOrder = nxt() }, body), 3)
 local fill = round(new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = GOOD, BorderSizePixel = 0 }, bar), 3)
 local statusL = new("TextLabel", {
@@ -1757,9 +1757,9 @@ local function addBoard(g, color)
     return out
 end
 
+local mirrored, copies = false, 1
 local function makeBlocks(g, n, b)
-    if g.list then return savedBlocks(g, b) end
-    local blocks = g.W and voxBlocks(g, b) or toBlocks(g, n, b)
+    local blocks = g.list and savedBlocks(g, b) or g.W and voxBlocks(g, b) or toBlocks(g, n, b)
     if thick > 1 and (g.image or g.text) then
         -- lying ones get thicker upwards, standing ones away from you
         local flat = g.image and not g.up or g.text and g.H == 1
@@ -1769,6 +1769,28 @@ local function makeBlocks(g, n, b)
             k.size += Vector3.new(math.abs(way.X), way.Y, math.abs(way.Z)) * (thick - 1)
             k.center += way * ((thick - 1) / 2)
             k.corner = k.center - k.size / 2 + Vector3.new(0.5, 0.5, 0.5)
+        end
+    end
+    local half = Vector3.new(0.5, 0.5, 0.5)
+    local right = Vector3.new(math.round(b.RightVector.X), 0, math.round(b.RightVector.Z))
+    if mirrored then
+        for _, k in blocks do
+            k.center -= right * (2 * (k.center - b.Position):Dot(right))
+            k.corner = k.center - k.size / 2 + half
+        end
+    end
+    if copies > 1 then -- side by side, to the right
+        local lo, hi = math.huge, -math.huge
+        for _, k in blocks do
+            local at, w = k.center:Dot(right), math.abs(k.size:Dot(right)) / 2
+            lo, hi = math.min(lo, at - w), math.max(hi, at + w)
+        end
+        for c = 1, copies - 1 do
+            local by = right * math.round((hi - lo) * c)
+            for i = 1, #blocks // c do
+                local k = blocks[i]
+                table.insert(blocks, { size = k.size, center = k.center + by, corner = k.corner + by, color = k.color })
+            end
         end
     end
     return blocks
@@ -3290,6 +3312,28 @@ styleB.Activated:Connect(function()
     setStyle(style % #STYLES + 1)
     relook()
 end)
+-- the same thing in the same place, after Thick, Mirror or the number of copies changed
+local function redraw()
+    if not model or not lastGrid then return end
+    guarded(function()
+        local blocks = makeBlocks(lastGrid, curN, lastBase)
+        clear()
+        preview(blocks, lastBase)
+        st(("%d blocks, about %s. Press Auto Build."):format(#blocks, clockText(estimate(blocks))), GOOD)
+    end)
+end
+mirrorB.Activated:Connect(function()
+    if busy then return end
+    mirrored = not mirrored
+    mirrorB.BackgroundColor3 = mirrored and ACCENT or PANEL
+    redraw()
+end)
+copiesB.Activated:Connect(function()
+    if busy then return end
+    copies = ({ [1] = 2, [2] = 3, [3] = 5, [5] = 10 })[copies] or 1
+    copiesB.Text, copiesB.BackgroundColor3 = "x" .. copies, copies > 1 and ACCENT or PANEL
+    redraw()
+end)
 boardB.Activated:Connect(function()
     if busy then return end
     setBoard(board % #BOARDS + 1)
@@ -3301,14 +3345,7 @@ thickB.Activated:Connect(function()
     setThick(thick == 0 and 1 or thick >= 8 and 0 or thick * 2) -- 1, 2, 4, 8, relief
     if lastRaw and lastGrid and (lastGrid.image or lastGrid.relief) then return relook() end
     save()
-    if model and lastGrid and lastGrid.text then
-        guarded(function()
-            local blocks = makeBlocks(lastGrid, curN, lastBase)
-            clear()
-            preview(blocks, lastBase)
-            st(("%d thick: %d blocks, about %s. Press Auto Build."):format(math.max(1, thick), #blocks, clockText(estimate(blocks))), GOOD)
-        end)
-    end
+    if model and lastGrid and lastGrid.text then redraw() end
 end)
 bgB.Activated:Connect(function()
     if busy then return end
