@@ -11,7 +11,7 @@ You need the Build, Shape and Paint tools. Delete is needed for Undo and for fix
 1. Pick what to build:
    - **ID**: a decal, image, mesh or model ID, or a link to a picture on the web
    - **Text**: write words, pick a color
-   - **Shapes**: ball, heart, stairs, tree and more, in the size and color you choose
+   - **Shapes**: ball, heart, stairs and more in the size and color you choose, plus ready-made builds: house, castle, snowman, mushroom, rocket, gift, smiley, sword, and a maze that's new every time
    - **Decals**: click one of your own decals
    - **Saves**: things you built before
 2. A preview appears with the number of blocks and a time estimate. Move it with the buttons under Auto Build.
@@ -24,7 +24,7 @@ You need the Build, Shape and Paint tools. Delete is needed for Undo and for fix
 | Speed | Safe, Normal, Fast, or Old (how the first version built, to compare) |
 | Detail | Fewer colors means fewer blocks and a faster build. Full = exact colors |
 | BG | Remove cuts out a plain background |
-| Thick | Pictures and text 1, 2, 4 or 8 studs thick |
+| Thick | Pictures and text 1, 2, 4 or 8 studs thick. Relief = bright parts of a picture stick out further, like a 3D landscape |
 | Board | A colored board behind text |
 | Style | Changes the colors: Vivid, Bright, Dark, Gray, Sepia, Invert |
 | Left, Right, Away, Near, Up, Down, Rotate | Move the preview one stud, or turn it |
@@ -44,6 +44,8 @@ The build you started last is always in the list as **Last build**. If you get k
 The first build on a game can take a few extra seconds, because the script measures how fast the game lets you use each tool. It remembers that for a day.
 
 After every build a speed report is copied to your clipboard and printed in the F9 console. If a build is slow, that report shows why.
+
+While it's building, the script also keeps Roblox from kicking you for being idle.
 
 ## Tests
 

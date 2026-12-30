@@ -283,7 +283,7 @@ test("shapes", {}, function(W, ui)
     ok("import hidden", not ui.import.Visible and ui.auto.Parent.Visible)
     local names = {}
     for _, b in ui.shapes:GetChildren() do if b:IsA("TextButton") then table.insert(names, b) end end
-    ok("shape count", #names == 16, #names)
+    ok("shape count", #names == #W.api.SHAPES, #names)
     for _, b in names do
         local s = W.press(b)
         ok("shape " .. b.Text, s:find("ready") and W.api.state().model, s)
@@ -465,6 +465,47 @@ test("guard", {}, function(W, ui)
     W.press(ui.stop)
     W.wait(1)
     ok("stop ends it", not W.api.state().busy and W.api.state().status:find("Stopped guarding"), W.api.state().status)
+end)
+
+test("relief", {}, function(W, ui)
+    W.import(1)
+    while ui.thick.Text ~= "Thick: Relief" do W.press(ui.thick) end
+    local g = W.api.state().grid
+    ok("relief is 3D", g.D == 16 and g.H == 4 and W.api.state().status:find("3D 16x4x16"), W.api.state().status)
+    local lows, bright = 0, 0
+    for x = 0, 15 do for z = 0, 15 do if g[z * 16 + x + 1] or g.free[z * 16 + x + 1] then lows += 1 end end end
+    ok("no holes in the ground", lows == 256, lows)
+    ok("relief covered", covers(W, g))
+    ok("relief built", W.press(ui.auto):find("^Done"), W.api.state().status)
+    W.press(ui.dir) W.import(1)
+    g = W.api.state().grid
+    ok("standing relief", g.D == 4 and g.H == 16, `{g.W} {g.H} {g.D}`)
+    ok("standing relief covered", covers(W, g))
+    W.press(ui.thick)
+    ok("back to flat", ui.thick.Text == "Thick: 1" and W.api.state().grid.image, W.api.state().status)
+end)
+
+test("every maze has a way through", {}, function(W)
+    local maze
+    for _, s in W.api.SHAPES do if s[1] == "Maze" then maze = s end end
+    for _, n in { 8, 16, 32, 47 } do
+        local g = W.api.shapeGrid(maze, n, C3.new(1, 0, 0))
+        local cols = math.max(2, (g.W - 1) // 5)
+        local size = cols * 5
+        local function wall(i, k) return i < 0 or k < -1 or i > size or k > size + 1 or g[k * g.W + (g.W - 1 - i) + 1] ~= nil and k >= 0 and k <= size end
+        local seen, queue, out = {}, { { 2, -1 } }, false
+        while #queue > 0 do
+            local q = table.remove(queue)
+            local i, k = q[1], q[2]
+            if k == size + 1 then out = true end
+            if not seen[k * 1000 + i] and not wall(i, k) then
+                seen[k * 1000 + i] = true
+                if k >= 0 then for _, d in { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } } do table.insert(queue, { i + d[1], k + d[2] }) end
+                else table.insert(queue, { i, 0 }) end
+            end
+        end
+        ok("maze " .. n, out)
+    end
 end)
 
 local mine = {}

@@ -1314,11 +1314,14 @@ end
 
 ---------------------------------------------------------------- shapes
 --SHAPES-START
-local SHAPES, shapeGrid
+local SHAPES, shapeGrid, relief
 do
 -- name, width, height, depth (parts of the chosen size, 0 = one stud), inside(x, y, z): each from -1 to 1, y up, z = 1 is the side near you.
 -- inside can also return a Color3
 local BROWN, GREEN = Color3.fromRGB(120, 80, 45), Color3.fromRGB(60, 150, 60)
+local WHITE, BLACK, RED, DARKRED = Color3.fromRGB(245, 245, 245), Color3.fromRGB(25, 25, 25), Color3.fromRGB(200, 45, 40), Color3.fromRGB(160, 30, 30)
+local ORANGE, YELLOW, STEEL, STONE = Color3.fromRGB(240, 130, 30), Color3.fromRGB(250, 205, 50), Color3.fromRGB(190, 200, 210), Color3.fromRGB(125, 125, 130)
+local WOOD, CREAM, GLASS = Color3.fromRGB(110, 70, 40), Color3.fromRGB(235, 220, 185), Color3.fromRGB(130, 200, 240)
 SHAPES = {
     { "Ball", 1, 1, 1, function(x, y, z) return x * x + y * y + z * z <= 1 end },
     { "Dome", 1, 0.5, 1, function(x, y, z) local h = (y + 1) / 2 return x * x + h * h + z * z <= 1 end },
@@ -1352,23 +1355,130 @@ SHAPES = {
     end },
     { "Wall", 1, 0.5, 0, function() return true end },
     { "Floor", 1, 0, 1, function() return true end },
-}
-
--- only the outside is built: the inside can't be seen and would only cost time
-function shapeGrid(shape, n, color)
-    local function dim(k) return math.max(1, math.round(n * k)) end
-    local W, H, D, inside = dim(shape[2]), dim(shape[3]), dim(shape[4]), shape[5]
-    local all, vox = {}, { W = W, H = H, D = D, n = 0, snap = 1, free = {} }
-    for y = 0, H - 1 do
-        for z = 0, D - 1 do
-            for x = 0, W - 1 do
-                -- voxBlocks turns grids around, so columns and rows go in backwards here
-                local v = inside(1 - (x * 2 + 1) / W, (y * 2 + 1) / H - 1, 1 - (z * 2 + 1) / D)
-                if v then all[(y * D + z) * W + x + 1] = v end
+    -- ready-made builds with their own colors. i, j, k = studs from the left, the ground and the front, of W, H, D
+    { "House", 1, 0.95, 0.8, function(_, _, _, i, j, k, W, H, D)
+        local wall, mid = math.floor(H * 0.5), (W - 1) / 2
+        local edge = i == 0 or i == W - 1 or k == 0 or k == D - 1
+        local side = math.abs(i - mid)
+        if j == 0 then return edge and STONE or WOOD end
+        if j < wall then
+            if not edge then return nil end
+            local door = math.max(1.5, W // 14)
+            if k == 0 and side <= door and j <= math.max(5, wall * 0.6) then return nil end
+            local mid2, high = (D - 1) / 2, j >= wall * 0.4 and j <= wall * 0.75
+            local corner = (i == 0 or i == W - 1) and (k == 0 or k == D - 1)
+            if high and not corner then
+                if (k == 0 or k == D - 1) and math.abs(side - W * 0.32) <= W * 0.08 then return GLASS end
+                if (i == 0 or i == W - 1) and math.abs(k - mid2) <= D * 0.14 then return GLASS end
+            end
+            return corner and WOOD or CREAM
+        end
+        local half = (W / 2) * (1 - (j - wall) / math.max(1, H - wall)) -- the roof gets narrower towards the top
+        local slope = W / 2 / math.max(1, H - wall)
+        if side <= half and side > half - slope - 0.6 then return RED end
+        return side <= half and (k == 0 or k == D - 1) and CREAM or nil
+    end },
+    { "Castle", 1, 0.7, 1, function(x, _, z, i, j, k, W, H, D)
+        local r = 0.24
+        local tx, tz = math.abs(x) - (1 - r), math.abs(z) - (1 - r)
+        local d = math.sqrt(tx * tx + tz * tz)
+        local top, wall = math.floor(H * 0.7), math.floor(H * 0.45)
+        if d <= r then -- four round towers with pointed roofs
+            if j < top then return d > r - 3 / W and STONE or nil end
+            return d <= r * (H - j) / math.max(1, H - top) and RED or nil
+        end
+        local a, b = i, k
+        local inset = math.max(1, math.floor(W * 0.08))
+        local onX = b >= inset and b <= inset + 1 or b <= D - 1 - inset and b >= D - 2 - inset
+        local onZ = a >= inset and a <= inset + 1 or a <= W - 1 - inset and a >= W - 2 - inset
+        if not (onX and a >= inset and a <= W - 1 - inset or onZ and b >= inset and b <= D - 1 - inset) then return nil end
+        if b <= inset + 1 and math.abs(x) <= 0.16 and j <= wall * 0.65 then return nil end -- gate
+        if j < wall then return STONE end
+        return j == wall and (onX and a or b) // math.max(1, W // 16) % 2 == 0 and STONE or nil
+    end },
+    { "Snowman", 0.6, 1, 0.6, function(x, y, z)
+        local function ball(cy, r) local a, b = (y - cy) / (r * 0.6), z / r return (x / r) ^ 2 + a * a + b * b <= 1 end
+        if y > 0.72 then return x * x + z * z <= 0.12 and BLACK or nil end
+        if y > 0.66 then return x * x + z * z <= 0.33 and BLACK or nil end
+        if z > 0.1 and math.abs(x) < 0.12 and y > 0.36 and y < 0.45 then return ORANGE end
+        if ball(0.45, 0.5) then
+            return z > 0 and y > 0.47 and y < 0.58 and math.abs(math.abs(x) - 0.22) < 0.1 and BLACK or WHITE
+        end
+        if ball(-0.02, 0.7) then return z > 0 and math.abs(x) < 0.09 and (y * 10 + 10) % 2.4 < 1 and BLACK or WHITE end
+        return ball(-0.55, 0.98) and WHITE or nil
+    end },
+    { "Mushroom", 1, 0.9, 1, function(x, y, z)
+        local r2 = x * x + z * z
+        if y < 0.05 then return r2 <= 0.1 + (y < -0.8 and 0.05 or 0) and CREAM or nil end
+        if r2 + ((y - 0.05) / 0.95) ^ 2 > 1 then return nil end
+        local a = math.atan2(z, x) / math.pi * 3
+        local spot = y > 0.2 and y < 0.6 and (a % 1 - 0.5) ^ 2 * 2 + ((y - 0.4) / 0.2) ^ 2 * 0.2 < 0.12 or r2 < 0.08
+        return spot and WHITE or RED
+    end },
+    { "Rocket", 0.5, 1, 0.5, function(x, y, z)
+        local r = math.sqrt(x * x + z * z)
+        if y > 0.45 then return r <= 0.6 * math.sqrt(math.max(0, (1 - y) / 0.55)) + 0.03 and RED or nil end
+        if y < -0.85 then return r <= 0.4 and ORANGE or nil end
+        if r <= 0.6 then return z > 0 and x * x + ((y - 0.15) * 2) ^ 2 < 0.09 and GLASS or math.abs(y + 0.3) < 0.04 and RED or WHITE end
+        return y < -0.3 and math.min(math.abs(x), math.abs(z)) < 0.13 and r <= 0.6 + (-0.3 - y) * 0.75 and RED or nil -- fins
+    end },
+    { "Gift", 0.8, 0.9, 0.8, function(x, y, z)
+        if y <= 0.6 then return (math.abs(x) < 0.16 or math.abs(z) < 0.16) and YELLOW or (y > 0.35 and DARKRED or math.max(math.abs(x), math.abs(z)) < 0.93 and RED or nil) end
+        local a, b = (math.abs(x) - 0.3) / 0.3, (y - 0.8) / 0.2
+        return math.abs(z) < 0.2 and (a * a + b * b <= 1 and a * a + b * b > 0.12 or math.abs(x) < 0.12) and YELLOW or nil
+    end },
+    { "Smiley", 1, 1, 1, function(x, y, z)
+        if x * x + y * y + z * z > 1 then return nil end
+        if z > 0 then
+            if ((math.abs(x) - 0.33) / 0.12) ^ 2 + ((y - 0.28) / 0.2) ^ 2 <= 1 then return BLACK end
+            local r = math.sqrt(x * x + y * y)
+            if y < -0.12 and r > 0.46 and r < 0.64 then return BLACK end
+        end
+        return YELLOW
+    end },
+    { "Sword", 0.4, 1, 0, function(x, y)
+        if y < -0.88 then return math.abs(x) < 0.3 and YELLOW or nil end
+        if y < -0.55 then return math.abs(x) < 0.2 and BROWN or nil end
+        if y < -0.42 then return YELLOW end
+        return math.abs(x) < math.min(0.42, (1 - y) * 1.6) and (x < 0 and WHITE or STEEL) or nil
+    end },
+    -- a new one every time. "make" gets the size and returns inside()
+    { "Maze", 1, 0.25, 1, make = function(W, _, D)
+        local cols, rows = math.max(2, (W - 1) // 5), math.max(2, (D - 1) // 5) -- paths are 4 studs wide, so you fit through
+        local open, seen, path = {}, { [0] = true }, { 0 }
+        while #path > 0 do
+            local at = path[#path]
+            local x, z, ways = at % cols, at // cols, {}
+            for _, d in { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } } do
+                local a, b = x + d[1], z + d[2]
+                if a >= 0 and b >= 0 and a < cols and b < rows and not seen[b * cols + a] then table.insert(ways, d) end
+            end
+            if #ways == 0 then
+                table.remove(path)
+            else
+                local d = ways[math.random(#ways)]
+                local to = (z + d[2]) * cols + x + d[1]
+                open[math.min(at, to) .. (d[1] ~= 0 and "x" or "z")] = true
+                seen[to] = true
+                table.insert(path, to)
             end
         end
-        if y % 8 == 7 then task.wait() end
-    end
+        return function(_, _, _, i, _, k)
+            if i > cols * 5 or k > rows * 5 then return nil end
+            local x, z, a, b = i // 5, k // 5, i % 5, k % 5
+            if a > 0 and b > 0 then return nil end -- path
+            if a == 0 and b == 0 then return true end -- corner
+            if a == 0 then return x == 0 or x == cols or not open[(z * cols + x - 1) .. "x"] end
+            if z == 0 then return x ~= 0 end -- the way in, front left
+            if z == rows then return x ~= cols - 1 end -- the way out, back right
+            return not open[((z - 1) * cols + x) .. "z"]
+        end
+    end },
+}
+
+-- all = every filled cell. Only the outside is built: the inside can't be seen and would only cost time
+local function shell(all, W, H, D, colorOf)
+    local vox = { W = W, H = H, D = D, n = 0, snap = 1, free = {} }
     for i, v in all do
         local x, y, z = (i - 1) % W, (i - 1) // (W * D), (i - 1) // W % D
         local hidden = x > 0 and y > 0 and z > 0 and x < W - 1 and y < H - 1 and z < D - 1
@@ -1376,13 +1486,50 @@ function shapeGrid(shape, n, color)
         if hidden then
             vox.free[i] = true
         else
-            local c = typeof(v) == "Color3" and v or color
-            if type(c) == "function" then c = Color3.fromHSV(y * 12 // H / 13, 0.8, 1) end -- rainbow: 12 bands
-            vox[i] = c
+            vox[i] = colorOf(v, y)
             vox.n += 1
         end
     end
     return vox
+end
+
+-- a picture where bright parts stick out further
+function relief(g)
+    local n = g.n
+    local high = math.max(4, n // 8)
+    local W, H, D = n, g.up and n or high, g.up and high or n
+    local all = {}
+    for i, c in g do
+        if type(i) == "number" then
+            local x, row = n - 1 - (i - 1) % n, n - 1 - (i - 1) // n -- 3D grids run from right to left and from bottom to top
+            for h = 0, math.round((c.R * 0.3 + c.G * 0.59 + c.B * 0.11) * (high - 1)) do
+                all[(g.up and row * D + (D - 1 - h) or h * D + row) * W + x + 1] = c
+            end
+        end
+    end
+    local out = shell(all, W, H, D, function(c) return c end)
+    out.relief = true
+    return out
+end
+
+function shapeGrid(shape, n, color)
+    local function dim(k) return math.max(1, math.round(n * k)) end
+    local W, H, D = dim(shape[2]), dim(shape[3]), dim(shape[4])
+    local inside, all = shape.make and shape.make(W, H, D) or shape[5], {}
+    for y = 0, H - 1 do
+        for z = 0, D - 1 do
+            for x = 0, W - 1 do
+                -- voxBlocks turns grids around, so columns run backwards here
+                local v = inside(1 - (x * 2 + 1) / W, (y * 2 + 1) / H - 1, 1 - (z * 2 + 1) / D, W - 1 - x, y, z, W, H, D)
+                if v then all[(y * D + z) * W + x + 1] = v end
+            end
+        end
+        if y % 8 == 7 then task.wait() end
+    end
+    return shell(all, W, H, D, function(v, y)
+        if typeof(v) == "Color3" then return v end
+        return type(color) == "function" and Color3.fromHSV(y * 12 // H / 13, 0.8, 1) or color -- rainbow: 12 bands
+    end)
 end
 end
 --SHAPES-END
@@ -1489,7 +1636,7 @@ local function wrap(g)
     return out
 end
 
-local thick = 1 -- studs, for pictures and text
+local thick = 1 -- studs, for pictures and text. 0 = relief
 
 -- a board behind (between) the letters, one stud bigger on every side
 local BOARDS = { { "None" }, { "Black", Color3.fromRGB(25, 25, 25) }, { "White", Color3.fromRGB(245, 245, 245) }, { "Blue", Color3.fromRGB(30, 70, 170) }, { "Red", Color3.fromRGB(170, 35, 35) }, { "Wood", Color3.fromRGB(125, 85, 50) } }
@@ -2477,11 +2624,20 @@ end
 -- runs fn in the background with the progress bar on; errors end up in the status text
 local function job(fn)
     busy, stop = true, false
+    -- Roblox kicks after 20 minutes without input, big builds and Guard can take longer
+    local idle
+    pcall(function()
+        idle = LP.Idled:Connect(function()
+            S.VirtualUser:CaptureController()
+            S.VirtualUser:ClickButton2(Vector2.new())
+        end)
+    end)
     home = myCFrame() or home
     task.spawn(function()
         fill.Size, bar.Visible = UDim2.fromScale(0, 1), true
         local ok, err = pcall(fn)
         if not ok then st("Error: " .. tostring(err), BAD) end
+        if idle then idle:Disconnect() end
         bar.Visible = false
         busy = false
     end)
@@ -2645,9 +2801,13 @@ end
 -- (re)draws the preview of lastRaw at lastBase with the current Detail and BG
 local function show()
     local g, note = applyLooks(lastRaw)
+    if g.image then
+        picture = g
+        if thick == 0 then g = relief(g) end
+    end
     local blocks = makeBlocks(g, curN, lastBase)
     clear()
-    lastGrid, picture = g, g.image and g or picture
+    lastGrid = g
     preview(blocks, lastBase)
     local what = g.D and ("3D %dx%dx%d"):format(g.W, g.H, g.D) or ("%dx%d"):format(curN, curN)
     return ("%s, %d blocks, about %s."):format(what, #blocks, clockText(estimate(blocks))), note
@@ -2921,7 +3081,7 @@ local function setUp(v) upright, dirB.Text = v, v and "Direction: Up" or "Direct
 local function setDetail(i) detail, detailB.Text = i, "Detail: " .. DETAIL[i][1] end
 local function setStyle(i) style, styleB.Text = i, "Style: " .. STYLES[i][1] end
 local function setBoard(i) board, boardB.Text = i, "Board: " .. BOARDS[i][1] end
-local function setThick(n) thick, thickB.Text = n, "Thick: " .. n end
+local function setThick(n) thick, thickB.Text = n, n == 0 and "Thick: Relief" or "Thick: " .. n end
 local function setBG(v) dropBG, bgB.Text = v, v and "BG: Remove" or "BG: Keep" end
 
 local okS, saved = pcall(function() return S.HttpService:JSONDecode(readfile(SETTINGS)) end)
@@ -2933,7 +3093,7 @@ setDetail(DETAIL[saved.detail] and saved.detail or 2)
 setBG(saved.bg == true)
 setStyle(STYLES[saved.style] and saved.style or 1)
 setBoard(BOARDS[saved.board] and saved.board or 1)
-setThick(type(saved.thick) == "number" and math.clamp(math.round(saved.thick), 1, 8) or 1)
+setThick(type(saved.thick) == "number" and math.clamp(math.round(saved.thick), 0, 8) or 1)
 
 for n, b in sizes do
     b.Activated:Connect(function() setSize(n) save() end)
@@ -2973,14 +3133,15 @@ boardB.Activated:Connect(function()
 end)
 thickB.Activated:Connect(function()
     if busy then return end
-    setThick(thick >= 8 and 1 or thick * 2)
+    setThick(thick == 0 and 1 or thick >= 8 and 0 or thick * 2) -- 1, 2, 4, 8, relief
+    if lastRaw and (lastGrid.image or lastGrid.relief) then return relook() end
     save()
-    if model and lastGrid and (lastGrid.image or lastGrid.text) then
+    if model and lastGrid and lastGrid.text then
         guarded(function()
             local blocks = makeBlocks(lastGrid, curN, lastBase)
             clear()
             preview(blocks, lastBase)
-            st(("%d thick: %d blocks, about %s. Press Auto Build."):format(thick, #blocks, clockText(estimate(blocks))), GOOD)
+            st(("%d thick: %d blocks, about %s. Press Auto Build."):format(math.max(1, thick), #blocks, clockText(estimate(blocks))), GOOD)
         end)
     end
 end)
