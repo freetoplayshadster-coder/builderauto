@@ -53,7 +53,7 @@ local function world(file, opt)
     function T.spawn(f, ...) resume(coroutine.create(f), ...) end
     function T.delay(t, f, ...) local a = { ... } at(now + t, function() T.spawn(f, table.unpack(a)) end) end
 
-    local me = { Name = "Me" }
+    local me = { Name = "Me", UserId = 77 }
     local bricks, all, stats = { Name = "Bricks" }, {}, { sent = 0, peak = 0, dropped = 0 }
     local folder = { Name = "Me", Parent = bricks }
     local added = {}
@@ -181,6 +181,7 @@ local function world(file, opt)
             end
             if k == "AbsoluteContentSize" then return rb.Vector2.new(170, 380 * (raw.scale and raw.scale() or 1)) end
             if k == "AbsoluteSize" then return rb.Vector2.new(800, opt.screen or 700) end
+            if (k == "Visible" or k == "Enabled") and raw.props[k] == nil then return true end -- Roblox's defaults
             if k == "Scale" and class == "UIScale" and raw.props.Scale == nil then return 1 end
             if raw.props[k] == nil then
                 if hasProp(class, k) then return nil end
@@ -267,7 +268,7 @@ return { C = C, toBlocks = toBlocks, voxBlocks = voxBlocks, simplify = simplify,
     report = function() return report end, learned = learned, run = runBuild, remove = runRemove, stop = function(v) stop = v end, up = function(v) upright = v end,
     state = function() return { busy = busy, status = statusL.Text, grid = lastGrid, base = lastBase, model = model, size = size, n = curN, raw = lastRaw } end,
     ui = { id = idBox, text = textBox, sizes = sizes, sizeBox = sizeBox, import = importB, auto = autoB, stop = stopB, undo = undoB, move = moveB, clear = clearB,
-        rotate = rotateB, up = upB, down = downB, dir = dirB, speed = speedB, detail = detailB, bg = bgB, tabs = tabs, saveBox = saveBox, save = saveB, saves = saveList, shapes = shapeList, thick = thickB, style = styleB, left = leftB, right = rightB, far = farB, near = nearB, main = main, scale = scale, gui = gui, close = closeB, bar = bar, fill = fill, swatches = colorRow } }]]
+        rotate = rotateB, up = upB, down = downB, dir = dirB, speed = speedB, detail = detailB, bg = bgB, tabs = tabs, list = list, saveBox = saveBox, save = saveB, saves = saveList, shapes = shapeList, thick = thickB, style = styleB, left = leftB, right = rightB, far = farB, near = nearB, main = main, scale = scale, gui = gui, close = closeB, bar = bar, fill = fill, swatches = colorRow } }]]
     local W = { stats = stats, all = all, me = me, hum = hum, hrp = hrp, respawn = spawnChar, at = at, files = files, ws = ws, gui = gui, wait = T.wait, now = function() return now end }
     local chunk = luau.load(luau.compile(src, { optimizationLevel = 1, debugLevel = 2 }), { environment = env, injectGlobals = true, debugName = "script" })
     T.spawn(function() W.api = chunk() end)

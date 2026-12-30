@@ -264,6 +264,10 @@ end
 
 test("shapes", {}, function(W, ui)
     W.press(ui.tabs.Shapes)
+    ok("speed uses the whole row", ui.speed.Size.X.Scale == 1)
+    W.press(ui.tabs.ID)
+    ok("speed shares its row", ui.speed.Size.X.Scale == .5 and ui.dir.Size.X.Scale == .5)
+    W.press(ui.tabs.Shapes)
     ok("import hidden", not ui.import.Visible and ui.auto.Parent.Visible)
     local names = {}
     for _, b in ui.shapes:GetChildren() do if b:IsA("TextButton") then table.insert(names, b) end end
@@ -380,6 +384,26 @@ test("load it on another server", { files = mine }, function(W, ui)
     ok("delete asks", W.press(child(ui.saves, "X")):find("again"))
     W.press(child(ui.saves, "X"))
     ok("deleted", child(ui.saves, "My tree") == nil)
+end)
+
+local function inventory(url)
+    if url:find("inventory.roblox.com/v2/users/77/", 1, true) then
+        if url:find("cursor=next", 1, true) then return '{"data":[{"assetId":1,"assetName":"Ball"}]}' end
+        return '{"nextPageCursor":"next","data":[{"assetId":2,"assetName":"Cat"},{"assetId":3,"assetName":"Dog"}]}'
+    end
+    return nil
+end
+test("decals tab", { web = inventory }, function(W, ui)
+    W.press(ui.tabs.Decals) W.wait(1)
+    ok("lists both pages", W.api.state().status:find("3 decals"), W.api.state().status)
+    local first
+    for _, k in ui.list:GetChildren() do if k:IsA("GuiButton") and k.LayoutOrder == 3 then first = k end end
+    W.press(first)
+    ok("click imports it", W.api.state().status:find("Preview ready"), W.api.state().status)
+end)
+test("private inventory", {}, function(W, ui)
+    W.press(ui.tabs.Decals) W.wait(1)
+    ok("says what to do", W.api.state().status:find("privacy settings"), W.api.state().status)
 end)
 
 test("small screen, arrows, hide key", { screen = 330 }, function(W, ui)

@@ -74,7 +74,7 @@ end
 
 local gui = new("ScreenGui", { Name = "BluePrintGui", ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, root)
 local main = round(new("Frame", { Size = UDim2.fromOffset(WIDTH, 315), Position = UDim2.fromOffset(12, 60), BackgroundColor3 = BG, BorderSizePixel = 0, Active = true }, gui), 8)
-local title = round(new("TextLabel", { Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = PANEL, BorderSizePixel = 0, Text = "Blue Print | MuZo", TextColor3 = TEXT, Font = Enum.Font.GothamBold, TextSize = 12, Active = true }, main), 8)
+local title = round(new("TextLabel", { Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = PANEL, BorderSizePixel = 0, Text = "   Blue Print | MuZo", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = TEXT, Font = Enum.Font.GothamBold, TextSize = 12, Active = true }, main), 8)
 local closeB = round(new("TextButton", { Size = UDim2.fromOffset(20, 20), Position = UDim2.new(1, -23, 0, 3), BackgroundColor3 = BAD, BorderSizePixel = 0, Text = "X", TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 11 }, title), 5)
 
 local miniB = round(new("TextButton", { Size = UDim2.fromOffset(20, 20), Position = UDim2.new(1, -46, 0, 3), BackgroundColor3 = BG, BorderSizePixel = 0, Text = "-", TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 13 }, title), 5)
@@ -84,10 +84,12 @@ local bodyList = new("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enu
 local small, scale = false, new("UIScale", {}, main)
 -- the menu is as tall as its content, and shrinks when the screen is too small for that (phones)
 local function fit()
-    local tall = bodyList.AbsoluteContentSize.Y / scale.Scale + 38 -- the measured size already has the scale in it
+    local tall = math.ceil(bodyList.AbsoluteContentSize.Y / scale.Scale - 0.5) + 38 -- the measured size already has the scale in it
     main.Size = UDim2.fromOffset(WIDTH, small and 26 or tall)
     local screen = gui.AbsoluteSize.Y
-    if screen > 100 and not small then scale.Scale = math.clamp((screen - 12) / tall, 0.5, 1) end
+    local want = math.clamp((screen - 12) / tall, 0.5, 1)
+    -- tiny differences are only rounding, following those could go on forever
+    if screen > 100 and not small and math.abs(want - scale.Scale) > 0.01 then scale.Scale = want end
     return screen, tall * scale.Scale
 end
 miniB.Activated:Connect(function()
@@ -119,7 +121,7 @@ local function buttons(names, size)
     local f, out = row(), {}
     for i, n in names do
         out[i] = btn(n, PANEL, f, true)
-        out[i].Size, out[i].TextSize = UDim2.new(1 / #names, -5 + 5 / #names, 1, 0), size or 11
+        out[i].Size, out[i].TextSize = UDim2.new(1 / #names, math.floor(-5 + 5 / #names), 1, 0), size or 11
     end
     return f, table.unpack(out)
 end
@@ -140,9 +142,14 @@ local textBox = round(new("TextBox", {
     TextWrapped = true, ClearTextOnFocus = false, LayoutOrder = nxt(),
 }, body), 6)
 
-local colorRow, textColor, swatches = row(), Color3.new(1, 1, 1), {}
+local colorRow, textColor, swatches = row(), nil, {}
 local function rainbow(i) return Color3.fromHSV(i * 0.13 % 1, 0.8, 1) end -- i = letter number
 colorRow.Size = UDim2.new(1, 0, 0, 16)
+local first
+local function pickColor(ring, col)
+    textColor = col
+    for s in swatches do s.Color, s.Thickness = s == ring and ACCENT or Color3.fromRGB(90, 90, 105), s == ring and 2 or 1 end
+end
 for i, c in { { 255, 255, 255 }, { 20, 20, 20 }, { 230, 50, 50 }, { 255, 140, 30 }, { 255, 215, 50 }, { 60, 190, 80 }, { 50, 120, 255 }, { 170, 70, 230 }, "rainbow" } do
     local col = c == "rainbow" and rainbow or Color3.fromRGB(c[1], c[2], c[3])
     local b = btn("", c == "rainbow" and Color3.new(1, 1, 1) or col, colorRow)
@@ -152,13 +159,12 @@ for i, c in { { 255, 255, 255 }, { 20, 20, 20 }, { 230, 50, 50 }, { 255, 140, 30
         new("UIGradient", { Color = ColorSequence.new(stops) }, b)
     end
     b.Size = UDim2.fromOffset(14, 14)
-    local ring = new("UIStroke", { Color = ACCENT, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Enabled = i == 1 }, b)
+    local ring = new("UIStroke", { ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b)
     swatches[ring] = true
-    b.Activated:Connect(function()
-        textColor = col
-        for s in swatches do s.Enabled = s == ring end
-    end)
+    b.Activated:Connect(function() pickColor(ring, col) end)
+    if i == 1 then first = ring end
 end
+pickColor(first, Color3.new(1, 1, 1))
 
 local function scroller(height)
     return round(new("ScrollingFrame", {
@@ -166,8 +172,9 @@ local function scroller(height)
         CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, LayoutOrder = nxt(),
     }, body), 6)
 end
-local shapeList = scroller(96)
-new("UIGridLayout", { CellSize = UDim2.fromOffset(53, 20), CellPadding = UDim2.fromOffset(4, 4), SortOrder = Enum.SortOrder.LayoutOrder }, shapeList)
+local shapeList = scroller(110) -- cuts through a row on purpose, so you can see that there's more
+new("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4) }, shapeList)
+new("UIGridLayout", { CellSize = UDim2.fromOffset(51, 20), CellPadding = UDim2.fromOffset(4, 4), SortOrder = Enum.SortOrder.LayoutOrder }, shapeList)
 local saveBox = round(new("TextBox", {
     Size = UDim2.new(1, 0, 0, ROW), BackgroundColor3 = PANEL, BorderSizePixel = 0, Text = "", PlaceholderText = "Name for this save",
     PlaceholderColor3 = Color3.fromRGB(140, 140, 155), TextColor3 = TEXT, Font = Enum.Font.Gotham, TextSize = 12,
@@ -175,6 +182,7 @@ local saveBox = round(new("TextBox", {
 }, body), 6)
 local saveB = btn("Save everything I built", Color3.fromRGB(60, 160, 100), body)
 local saveList = scroller(96)
+new("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingLeft = UDim.new(0, 2), PaddingBottom = UDim.new(0, 4) }, saveList)
 new("UIListLayout", { Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder }, saveList)
 local refreshB = btn("Refresh my decals", PANEL, body)
 local list = scroller(190)
@@ -234,6 +242,9 @@ local function setTab(name)
         [sizeRow] = id or text or shapes, [sizeBox] = id or shapes, [dirB] = id or text, [lookRow] = id, [thickRow] = id or text, [styleB] = id,
         [importB] = id or text, [dirB.Parent] = not decals, [buildRow] = not decals, [moveRow] = not decals, [nudgeRow] = not decals, [slideRow] = not decals,
     } do o.Visible = visible end
+    for a, b in { [dirB] = speedB, [speedB] = dirB, [thickB] = styleB } do -- alone in its row: use the whole row
+        a.Size = b.Visible and UDim2.new(0.5, -3, 1, 0) or UDim2.fromScale(1, 1)
+    end
     for n, label in { [16] = "S", [32] = "M", [64] = "L", [128] = "XL" } do
         sizes[n].Text = text and label or tostring(n)
     end
