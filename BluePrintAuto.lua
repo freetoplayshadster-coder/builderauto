@@ -1,6 +1,7 @@
 --[[ BluePrint Auto - MuZo (direct build)
     Type a decal, image, mesh or model ID, or a link to a picture: pictures become flat grids, meshes and models become 3D grids.
-    Text tab = build words. Decals tab = click one of your decals instead of typing its ID.
+    Text tab = build words. Shapes tab = balls, hearts, towers... Decals tab = click one of your decals.
+    Saves tab = keep what you built in a file and build it again later. Right Shift hides the menu.
     Import = ghost preview in front of you. Auto = builds it with the Build/Shape/Paint tools. Stop = stop.
     Detail = fewer colors means fewer blocks and a faster build. BG = cut out a plain background.
     Undo = deletes the last build (only blocks this script placed). Needs the Delete tool.
@@ -28,7 +29,7 @@ local C = {
     announce = true, -- credit message in chat on start
 }
 local PLATE = Color3.fromRGB(163, 162, 165)
-local WIDTH = 190
+local WIDTH, ROW = 190, 22
 local BG, PANEL, ACCENT = Color3.fromRGB(22, 22, 28), Color3.fromRGB(38, 38, 50), Color3.fromRGB(70, 110, 255)
 local GOOD, BAD, WARN, TEXT = Color3.fromRGB(90, 210, 130), Color3.fromRGB(240, 90, 90), Color3.fromRGB(240, 190, 80), Color3.fromRGB(230, 230, 240)
 
@@ -72,49 +73,64 @@ for _, p in { root, workspace } do
 end
 
 local gui = new("ScreenGui", { Name = "BluePrintGui", ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, root)
-local main = round(new("Frame", { Size = UDim2.fromOffset(WIDTH, 315), Position = UDim2.new(0, 12, 0.5, -158), BackgroundColor3 = BG, BorderSizePixel = 0, Active = true }, gui), 8)
+local main = round(new("Frame", { Size = UDim2.fromOffset(WIDTH, 315), Position = UDim2.fromOffset(12, 60), BackgroundColor3 = BG, BorderSizePixel = 0, Active = true }, gui), 8)
 local title = round(new("TextLabel", { Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = PANEL, BorderSizePixel = 0, Text = "Blue Print | MuZo", TextColor3 = TEXT, Font = Enum.Font.GothamBold, TextSize = 12, Active = true }, main), 8)
 local closeB = round(new("TextButton", { Size = UDim2.fromOffset(20, 20), Position = UDim2.new(1, -23, 0, 3), BackgroundColor3 = BAD, BorderSizePixel = 0, Text = "X", TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 11 }, title), 5)
 
 local miniB = round(new("TextButton", { Size = UDim2.fromOffset(20, 20), Position = UDim2.new(1, -46, 0, 3), BackgroundColor3 = BG, BorderSizePixel = 0, Text = "-", TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 13 }, title), 5)
 
 local body = new("Frame", { Size = UDim2.new(1, -16, 1, -34), Position = UDim2.fromOffset(8, 30), BackgroundTransparency = 1 }, main)
-local bodyList = new("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }, body)
-local small = false
-local function fit() main.Size = small and UDim2.fromOffset(WIDTH, 26) or UDim2.fromOffset(WIDTH, bodyList.AbsoluteContentSize.Y + 38) end
+local bodyList = new("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, body)
+local small, scale = false, new("UIScale", {}, main)
+-- the menu is as tall as its content, and shrinks when the screen is too small for that (phones)
+local function fit()
+    local tall = bodyList.AbsoluteContentSize.Y / scale.Scale + 38 -- the measured size already has the scale in it
+    main.Size = UDim2.fromOffset(WIDTH, small and 26 or tall)
+    local screen = gui.AbsoluteSize.Y
+    if screen > 100 and not small then scale.Scale = math.clamp((screen - 12) / tall, 0.5, 1) end
+    return screen, tall * scale.Scale
+end
 miniB.Activated:Connect(function()
     small = not small
     body.Visible, miniB.Text = not small, small and "+" or "-"
     fit()
 end)
 bodyList:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(fit)
+gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 
 local order = 0
 local function nxt() order += 1 return order end
 
 local function btn(text, col, parent, half)
     return round(new("TextButton", {
-        Size = half and UDim2.new(0.5, -3, 1, 0) or UDim2.new(1, 0, 0, 26),
+        Size = half and UDim2.new(0.5, -3, 1, 0) or UDim2.new(1, 0, 0, ROW),
         BackgroundColor3 = col, BorderSizePixel = 0, Text = text, TextColor3 = Color3.new(1, 1, 1),
         Font = Enum.Font.GothamBold, TextSize = 12, LayoutOrder = nxt(),
     }, parent), 6)
 end
 local function row()
-    local f = new("Frame", { Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1, LayoutOrder = nxt() }, body)
+    local f = new("Frame", { Size = UDim2.new(1, 0, 0, ROW), BackgroundTransparency = 1, LayoutOrder = nxt() }, body)
     new("UIListLayout", { Padding = UDim.new(0, 5), FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder }, f)
     return f
 end
 
-local tabRow = row()
+-- a row of equal buttons
+local function buttons(names, size)
+    local f, out = row(), {}
+    for i, n in names do
+        out[i] = btn(n, PANEL, f, true)
+        out[i].Size, out[i].TextSize = UDim2.new(1 / #names, -5 + 5 / #names, 1, 0), size or 11
+    end
+    return f, table.unpack(out)
+end
+
 local tabs = {}
-for _, n in { "ID", "Text", "Decals" } do
-    local t = btn(n, PANEL, tabRow, true)
-    t.Size, t.TextSize = UDim2.new(1 / 3, -4, 1, 0), 11
-    tabs[n] = t
+for _, names in { { "ID", "Text", "Shapes" }, { "Decals", "Saves" } } do
+    for i, b in { select(2, buttons(names)) } do tabs[names[i]] = b end
 end
 
 local idBox = round(new("TextBox", {
-    Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = PANEL, BorderSizePixel = 0, Text = "", PlaceholderText = "ID or picture link",
+    Size = UDim2.new(1, 0, 0, ROW), BackgroundColor3 = PANEL, BorderSizePixel = 0, Text = "", PlaceholderText = "ID or picture link",
     PlaceholderColor3 = Color3.fromRGB(140, 140, 155), TextColor3 = TEXT, Font = Enum.Font.Gotham, TextSize = 12,
     ClearTextOnFocus = false, LayoutOrder = nxt(),
 }, body), 6)
@@ -144,11 +160,24 @@ for i, c in { { 255, 255, 255 }, { 20, 20, 20 }, { 230, 50, 50 }, { 255, 140, 30
     end)
 end
 
-local refreshB = btn("Refresh my decals", PANEL, body)
-local list = round(new("ScrollingFrame", {
-    Size = UDim2.new(1, 0, 0, 190), BackgroundColor3 = PANEL, BorderSizePixel = 0, ScrollBarThickness = 4,
-    CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, LayoutOrder = nxt(),
+local function scroller(height)
+    return round(new("ScrollingFrame", {
+        Size = UDim2.new(1, 0, 0, height), BackgroundColor3 = PANEL, BorderSizePixel = 0, ScrollBarThickness = 4,
+        CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, LayoutOrder = nxt(),
+    }, body), 6)
+end
+local shapeList = scroller(96)
+new("UIGridLayout", { CellSize = UDim2.fromOffset(53, 20), CellPadding = UDim2.fromOffset(4, 4), SortOrder = Enum.SortOrder.LayoutOrder }, shapeList)
+local saveBox = round(new("TextBox", {
+    Size = UDim2.new(1, 0, 0, ROW), BackgroundColor3 = PANEL, BorderSizePixel = 0, Text = "", PlaceholderText = "Name for this save",
+    PlaceholderColor3 = Color3.fromRGB(140, 140, 155), TextColor3 = TEXT, Font = Enum.Font.Gotham, TextSize = 12,
+    ClearTextOnFocus = false, LayoutOrder = nxt(),
 }, body), 6)
+local saveB = btn("Save everything I built", Color3.fromRGB(60, 160, 100), body)
+local saveList = scroller(96)
+new("UIListLayout", { Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder }, saveList)
+local refreshB = btn("Refresh my decals", PANEL, body)
+local list = scroller(190)
 new("UIGridLayout", { CellSize = UDim2.fromOffset(46, 46), CellPadding = UDim2.fromOffset(4, 4), SortOrder = Enum.SortOrder.LayoutOrder }, list)
 
 local r = row()
@@ -163,26 +192,20 @@ local sizeBox = round(new("TextBox", {
     PlaceholderColor3 = Color3.fromRGB(140, 140, 155), TextColor3 = TEXT, Font = Enum.Font.GothamBold, TextSize = 12,
     ClearTextOnFocus = true, LayoutOrder = nxt(),
 }, r), 6)
-r = row()
-local dirB, speedB = btn("Direction: Flat", PANEL, r, true), btn("Speed: Normal", PANEL, r, true)
-r = row()
-local lookRow = r
-local detailB, bgB = btn("Detail: High", PANEL, r, true), btn("BG: Keep", PANEL, r, true)
-for _, o in { dirB, speedB, detailB, bgB } do o.TextSize = 10 end
+local _, dirB, speedB = buttons({ "Direction: Flat", "Speed: Normal" }, 10)
+local lookRow, detailB, bgB = buttons({ "Detail: High", "BG: Keep" }, 10)
+local thickRow, thickB, styleB = buttons({ "Thick: 1", "Style: Normal" }, 10)
 local importB = btn("1. Import (preview)", Color3.fromRGB(60, 160, 100), body)
 r = row()
 local buildRow = r
 local autoB, stopB = btn("2. Auto Build", Color3.fromRGB(200, 120, 40), r, true), btn("Stop", Color3.fromRGB(170, 60, 60), r, true)
-r = row()
-local moveRow = r
-local moveB, clearB, undoB = btn("Move", PANEL, r, true), btn("Clear", PANEL, r, true), btn("Undo", PANEL, r, true)
-local nudgeRow = row()
-local rotateB, upB, downB = btn("Rotate", PANEL, nudgeRow, true), btn("Up", PANEL, nudgeRow, true), btn("Down", PANEL, nudgeRow, true)
-for _, o in { moveB, clearB, undoB, rotateB, upB, downB } do o.Size, o.TextSize = UDim2.new(1 / 3, -4, 1, 0), 11 end
+local moveRow, moveB, clearB, undoB = buttons({ "Move", "Clear", "Undo" })
+local nudgeRow, rotateB, upB, downB = buttons({ "Rotate", "Up", "Down" })
+local slideRow, leftB, rightB, farB, nearB = buttons({ "Left", "Right", "Away", "Near" }, 10)
 local bar = round(new("Frame", { Size = UDim2.new(1, 0, 0, 6), BackgroundColor3 = PANEL, BorderSizePixel = 0, Visible = false, LayoutOrder = nxt() }, body), 3)
 local fill = round(new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = GOOD, BorderSizePixel = 0 }, bar), 3)
 local statusL = new("TextLabel", {
-    Size = UDim2.new(1, 0, 0, 60), BackgroundTransparency = 1, Text = "Ready. Import first, then Auto Build.", TextColor3 = TEXT,
+    Size = UDim2.new(1, 0, 0, 56), BackgroundTransparency = 1, Text = "Ready. Import first, then Auto Build.", TextColor3 = TEXT,
     Font = Enum.Font.Gotham, TextSize = 11, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left,
     TextYAlignment = Enum.TextYAlignment.Top, LayoutOrder = nxt(),
 }, body)
@@ -199,22 +222,28 @@ local function clockText(s)
     return s >= 60 and ("%dm %ds"):format(s // 60, s % 60) or ("%ds"):format(s)
 end
 
--- each tab shows its own inputs; the build buttons are shared by ID and Text
+-- each tab shows its own inputs; the build buttons are shared by all tabs but Decals
 local tab
 local function setTab(name)
     tab = name
     for n, t in tabs do t.BackgroundColor3 = n == name and ACCENT or PANEL end
-    idBox.Visible = name == "ID"
-    textBox.Visible, colorRow.Visible = name == "Text", name == "Text"
-    refreshB.Visible, list.Visible = name == "Decals", name == "Decals"
-    for _, o in { sizeRow, dirB.Parent, importB, buildRow, moveRow, nudgeRow } do o.Visible = name ~= "Decals" end
-    lookRow.Visible, sizeBox.Visible = name == "ID", name == "ID"
+    local id, text, shapes, decals, saves = name == "ID", name == "Text", name == "Shapes", name == "Decals", name == "Saves"
+    for o, visible in {
+        [idBox] = id, [textBox] = text, [colorRow] = text or shapes, [shapeList] = shapes,
+        [refreshB] = decals, [list] = decals, [saveBox] = saves, [saveB] = saves, [saveList] = saves,
+        [sizeRow] = id or text or shapes, [sizeBox] = id or shapes, [dirB] = id or text, [lookRow] = id, [thickRow] = id or text, [styleB] = id,
+        [importB] = id or text, [dirB.Parent] = not decals, [buildRow] = not decals, [moveRow] = not decals, [nudgeRow] = not decals, [slideRow] = not decals,
+    } do o.Visible = visible end
     for n, label in { [16] = "S", [32] = "M", [64] = "L", [128] = "XL" } do
-        sizes[n].Text = name == "Text" and label or tostring(n)
+        sizes[n].Text = text and label or tostring(n)
     end
     fit()
 end
 setTab("ID")
+do -- start in the middle of the left side
+    local screen, tall = fit()
+    if screen > 100 then main.Position = UDim2.fromOffset(12, math.max(6, (screen - tall) / 2)) end
+end
 
 local drag, d0, p0
 title.InputBegan:Connect(function(i)
@@ -234,6 +263,8 @@ end)
 
 ---------------------------------------------------------------- PNG files
 --PNG-START
+local decodePng
+do
 -- unpacks zlib data into a buffer of at most `size` bytes
 local LEN_BASE = { 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258 }
 local LEN_BITS = { 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0 }
@@ -374,7 +405,7 @@ local function inflate(data, size)
 end
 
 -- PNG file -> sample(x, y) -> r, g, b, a (0-1), width, height
-local function decodePng(data)
+function decodePng(data)
     if data:sub(1, 8) ~= "\137PNG\r\n\26\n" then error("That isn't a PNG picture", 0) end
     local W, H, depth, kind, lace
     local pal, alpha, packed, at = nil, nil, {}, 9
@@ -472,9 +503,12 @@ local function decodePng(data)
         return buffer.readu8(out, o) / 255, buffer.readu8(out, o + 1) / 255, buffer.readu8(out, o + 2) / 255, buffer.readu8(out, o + 3) / 255
     end, W, H
 end
+end
 --PNG-END
 
 ---------------------------------------------------------------- image -> grid
+local openLink, openThumbnail, openPixels
+do
 local function download(url)
     local req = request or http_request or (syn and syn.request)
     if req then
@@ -486,7 +520,7 @@ local function download(url)
 end
 
 -- a picture from a web link. PNG is read directly, other kinds (JPG, WebP, GIF) are turned into PNG by the free service wsrv.nl
-local function openLink(url)
+function openLink(url)
     local data = download(url)
     if data and data:sub(1, 4) == "\137PNG" then return decodePng(data) end
     data = download("https://wsrv.nl/?w=512&h=512&fit=inside&output=png&url=" .. S.HttpService:UrlEncode(url))
@@ -495,7 +529,7 @@ local function openLink(url)
 end
 
 -- Roblox's own preview picture of any asset: works when scripts aren't allowed to read the asset itself
-local function openThumbnail(id)
+function openThumbnail(id)
     for try = 1, 4 do
         local data = download(("https://thumbnails.roblox.com/v1/assets?assetIds=%d&size=420x420&format=Png&isCircular=false"):format(id))
         local ok, res = pcall(function() return S.HttpService:JSONDecode(data) end)
@@ -530,7 +564,7 @@ local function openImage(imgId)
 end
 
 -- returns sample(x, y) -> r, g, b, a (0-1), width, height
-local function openPixels(imgId)
+function openPixels(imgId)
     local img = openImage(imgId)
     local W, H = math.floor(img.Size.X), math.floor(img.Size.Y)
     local okB, buf = pcall(function() return img:ReadPixelsBuffer(Vector2.zero, Vector2.new(W, H)) end)
@@ -546,11 +580,11 @@ local function openPixels(imgId)
     end
     return sample, W, H
 end
-
+end
 -- image grid: { image = true, n = n, [y * n + x + 1] = Color3 or nil when see-through }
 -- the picture keeps its own shape: wide or tall ones get empty space instead of being stretched
 local function readGrid(n, sample, W, H)
-    local g = { image = true, n = n }
+    local g = { image = true, n = n, up = upright }
     local w, h = n, n
     if W > H then h = math.max(1, math.round(n * H / W)) else w = math.max(1, math.round(n * W / H)) end
     local left, top = (n - w) // 2, upright and n - h or (n - h) // 2 -- standing pictures touch the ground
@@ -893,7 +927,11 @@ local function voxBlocks(vox, b)
 end
 --VOXEL-END
 
-local function texId(s) return s and tonumber(tostring(s):match("id=(%d+)") or tostring(s):match("(%d+)")) end
+--MESH-START
+local texId, addMesh, readParts
+do
+
+function texId(s) return s and tonumber(tostring(s):match("id=(%d+)") or tostring(s):match("(%d+)")) end
 
 -- texture reader with a cache; nil when Roblox won't let us read it
 local texCache = {}
@@ -910,7 +948,7 @@ local function texReader(s)
 end
 
 -- adds the real triangles of a mesh asset. place(position, center, meshSize) -> world position
-local function addMesh(tris, id, place, color, tex)
+function addMesh(tris, id, place, color, tex)
     local em = S.AssetService:CreateEditableMeshAsync(Content.fromAssetId(id))
     assert(em, "Roblox returned no mesh")
     local ok, err = pcall(function()
@@ -994,7 +1032,7 @@ local function addScan(points, p, step)
 end
 
 -- parts of a loaded model -> 3D grid. Second result: how many meshes only got the rough scan
-local function readParts(parts, n)
+function readParts(parts, n)
     local tris, points, rough = {}, {}, 0
     local lo, hi = Vector3.new(math.huge, math.huge, math.huge), Vector3.new(-math.huge, -math.huge, -math.huge)
     for _, p in parts do
@@ -1030,6 +1068,8 @@ local function readParts(parts, n)
     end
     return voxelize(tris, points, n), rough
 end
+end
+--MESH-END
 
 -- decides what an ID is: "parts" (model / mesh), or "image" with the real image ID
 local function identify(id)
@@ -1053,6 +1093,8 @@ end
 
 ---------------------------------------------------------------- text -> grid
 --TEXT-START
+local textGrid
+do
 -- 5x7 pixel font: 7 rows per letter, each row is two hex digits (5 bits)
 local FONT = {}
 for ch, rows in string.gmatch([[
@@ -1108,7 +1150,7 @@ end
 
 -- color: a Color3, or a function that gives each letter (by number) its own
 -- returns a grid like the mesh one (or nil if there is nothing to draw) and the letters it doesn't know
-local function textGrid(text, color, scale, flat)
+function textGrid(text, color, scale, flat)
     text = text:gsub("\r\n?", "\n"):gsub("<3", "♥"):gsub(":%)", "☺"):gsub(":%(", "☹")
     local lines = {}
     for raw in (text .. "\n"):gmatch("(.-)\n") do
@@ -1154,7 +1196,7 @@ local function textGrid(text, color, scale, flat)
     if #all == 0 then return nil, unknown end
 
     local W, rows = width * scale, (bottom - top + 1) * scale
-    local vox = { W = W, H = flat and 1 or rows, D = flat and rows or 1, n = 0, snap = 1 }
+    local vox = { text = true, W = W, H = flat and 1 or rows, D = flat and rows or 1, n = 0, snap = 1 }
     for _, p in all do
         for sx = 0, scale - 1 do
             for sy = 0, scale - 1 do
@@ -1168,12 +1210,160 @@ local function textGrid(text, color, scale, flat)
     end
     return vox, unknown
 end
+end
 --TEXT-END
 
-local function makeBlocks(g, n, b)
-    if g.W then return voxBlocks(g, b) end
-    return toBlocks(g, n, b)
+---------------------------------------------------------------- shapes
+--SHAPES-START
+local SHAPES, shapeGrid
+do
+-- name, width, height, depth (parts of the chosen size, 0 = one stud), inside(x, y, z): each from -1 to 1, y up, z = 1 is the side near you.
+-- inside can also return a Color3
+local BROWN, GREEN = Color3.fromRGB(120, 80, 45), Color3.fromRGB(60, 150, 60)
+SHAPES = {
+    { "Ball", 1, 1, 1, function(x, y, z) return x * x + y * y + z * z <= 1 end },
+    { "Dome", 1, 0.5, 1, function(x, y, z) local h = (y + 1) / 2 return x * x + h * h + z * z <= 1 end },
+    { "Cube", 1, 1, 1, function() return true end },
+    { "Pyramid", 1, 0.5, 1, function(x, y, z) return math.max(math.abs(x), math.abs(z)) <= (1 - y) / 2 + 0.02 end },
+    { "Tower", 0.5, 1, 0.5, function(x, _, z) return x * x + z * z <= 1 end },
+    { "Cone", 0.75, 1, 0.75, function(x, y, z) return math.sqrt(x * x + z * z) <= (1 - y) / 2 + 0.02 end },
+    { "Heart", 1, 0.9, 0.3, function(x, y, z)
+        local a, b = x * 1.16, y * 1.12 + 0.13
+        local k = a * a + b * b - 1 + z * z * 0.35
+        return k * k * k - a * a * b * b * b <= 0
+    end },
+    { "Star", 1, 1, 0.2, function(x, y, z)
+        local r, a = math.sqrt(x * x + y * y), math.atan2(x, y) % (math.pi * 0.4)
+        a = math.min(a, math.pi * 0.4 - a) -- 0 = towards a point, pi / 5 = towards a notch
+        return r * (math.cos(a) + math.sin(a) * 2.23) <= 1 - math.abs(z) * 0.3
+    end },
+    { "Diamond", 0.75, 1, 0.75, function(x, y, z) return math.abs(x) + math.abs(y) + math.abs(z) <= 1.02 end },
+    { "Ring", 1, 1, 0.25, function(x, y, z) local r = (math.sqrt(x * x + y * y) - 0.75) * 4 return r * r + z * z <= 1 end },
+    { "Arch", 1, 0.75, 0.25, function(x, y) local h = (y + 1) * 0.75 return x * x + h * h > 0.45 end },
+    { "Stairs", 0.5, 1, 1, function(_, y, z) return y <= 0.001 - z end },
+    { "Spiral", 1, 1, 1, function(x, y, z)
+        local r = math.sqrt(x * x + z * z)
+        if r <= 0.16 then return true end
+        return r <= 1 and (math.atan2(z, x) / math.pi - y * 2) % 2 < 0.28 -- one step per slice, two turns
+    end },
+    { "Tree", 0.75, 1, 0.75, function(x, y, z)
+        local up = (y - 0.35) / 0.65
+        if x * x + up * up + z * z <= 1 then return GREEN end
+        return y < 0 and x * x + z * z <= 0.045 and BROWN
+    end },
+    { "Wall", 1, 0.5, 0, function() return true end },
+    { "Floor", 1, 0, 1, function() return true end },
+}
+
+-- only the outside is built: the inside can't be seen and would only cost time
+function shapeGrid(shape, n, color)
+    local function dim(k) return math.max(1, math.round(n * k)) end
+    local W, H, D, inside = dim(shape[2]), dim(shape[3]), dim(shape[4]), shape[5]
+    local all, vox = {}, { W = W, H = H, D = D, n = 0, snap = 1 }
+    for y = 0, H - 1 do
+        for z = 0, D - 1 do
+            for x = 0, W - 1 do
+                -- voxBlocks turns grids around, so columns and rows go in backwards here
+                local v = inside(1 - (x * 2 + 1) / W, (y * 2 + 1) / H - 1, 1 - (z * 2 + 1) / D)
+                if v then all[(y * D + z) * W + x + 1] = v end
+            end
+        end
+        if y % 8 == 7 then task.wait() end
+    end
+    for i, v in all do
+        local x, y, z = (i - 1) % W, (i - 1) // (W * D), (i - 1) // W % D
+        local hidden = x > 0 and y > 0 and z > 0 and x < W - 1 and y < H - 1 and z < D - 1
+            and all[i - 1] and all[i + 1] and all[i - W] and all[i + W] and all[i - W * D] and all[i + W * D]
+        if not hidden then
+            local c = typeof(v) == "Color3" and v or color
+            if type(c) == "function" then c = Color3.fromHSV(y * 12 // H / 13, 0.8, 1) end -- rainbow: 12 bands
+            vox[i] = c
+            vox.n += 1
+        end
+    end
+    return vox
 end
+end
+--SHAPES-END
+
+---------------------------------------------------------------- saved builds
+-- g.list = { x, y, z, w, h, d, color, ... }: lowest corner and size of every block, from the build's lowest corner
+local function savedBlocks(g, b)
+    local out, l = {}, g.list
+    local turned = math.abs(b.LookVector.X) > 0.5
+    local function snap(v) return math.round(v * 2) / 2 end
+    for i = 1, #l, 7 do
+        local x, y, z, w, h, d, c = l[i], l[i + 1], l[i + 2], l[i + 3], l[i + 4], l[i + 5], l[i + 6]
+        local sz = Vector3.new(turned and d or w, h, turned and w or d)
+        local p = (b * CFrame.new(x + w / 2 - g.W // 2, y + h / 2, z + d / 2 - g.D // 2)).Position
+        local center = Vector3.new(snap(p.X), snap(p.Y), snap(p.Z))
+        table.insert(out, { size = sz, center = center, corner = center - sz / 2 + Vector3.new(0.5, 0.5, 0.5), color = Color3.fromRGB(c // 65536, c // 256 % 256, c % 256) })
+    end
+    return out
+end
+
+-- everything you built on this server -> { x, y, z = where it stands, W, H, D, list }. Second result: blocks that don't fit the grid
+local function readBuild()
+    local bricks, found, skipped = workspace:FindFirstChild("Bricks"), {}, 0
+    local lo, hi = Vector3.new(math.huge, math.huge, math.huge), Vector3.new(-math.huge, -math.huge, -math.huge)
+    for _, o in bricks and bricks:GetDescendants() or {} do
+        if o:IsA("BasePart") and o.Parent and o.Parent.Name == LP.Name then
+            local s, r = o.Size, o.Orientation
+            local w, h, d = math.round(s.X), math.round(s.Y), math.round(s.Z)
+            local straight = not r or math.abs(r.X) + math.abs(r.Y) + math.abs(r.Z) < 0.1
+            if straight and w > 0 and h > 0 and d > 0 and (s - Vector3.new(w, h, d)).Magnitude < 0.05 then
+                local low = o.Position - s / 2
+                low = Vector3.new(math.round(low.X), math.round(low.Y), math.round(low.Z))
+                table.insert(found, { low, w, h, d, o.Color })
+                lo = Vector3.new(math.min(lo.X, low.X), math.min(lo.Y, low.Y), math.min(lo.Z, low.Z))
+                hi = Vector3.new(math.max(hi.X, low.X + w), math.max(hi.Y, low.Y + h), math.max(hi.Z, low.Z + d))
+            else
+                skipped += 1
+            end
+        end
+    end
+    if #found == 0 then return nil, skipped end
+    local l = {}
+    for _, f in found do
+        local at, c = f[1] - lo, f[5]
+        for _, v in { at.X, at.Y, at.Z, f[2], f[3], f[4], math.round(c.R * 255) * 65536 + math.round(c.G * 255) * 256 + math.round(c.B * 255) } do table.insert(l, v) end
+    end
+    return { x = lo.X, y = lo.Y, z = lo.Z, W = hi.X - lo.X, H = hi.Y - lo.Y, D = hi.Z - lo.Z, list = l }, skipped
+end
+
+---------------------------------------------------------------- grid -> blocks
+local thick = 1 -- studs, for pictures and text
+
+local function makeBlocks(g, n, b)
+    if g.list then return savedBlocks(g, b) end
+    local blocks = g.W and voxBlocks(g, b) or toBlocks(g, n, b)
+    if thick > 1 and (g.image or g.text) then
+        -- lying ones get thicker upwards, standing ones away from you
+        local flat = g.image and not g.up or g.text and g.H == 1
+        local l = b.LookVector
+        local way = flat and Vector3.new(0, 1, 0) or Vector3.new(math.round(l.X), 0, math.round(l.Z))
+        for _, k in blocks do
+            k.size += Vector3.new(math.abs(way.X), way.Y, math.abs(way.Z)) * (thick - 1)
+            k.center += way * ((thick - 1) / 2)
+            k.corner = k.center - k.size / 2 + Vector3.new(0.5, 0.5, 0.5)
+        end
+    end
+    return blocks
+end
+
+local STYLES = {
+    { "Normal" },
+    { "Vivid", function(c) local h, s, v = c:ToHSV() return Color3.fromHSV(h, math.min(1, s * 1.5), math.min(1, v * 1.1)) end },
+    { "Bright", function(c) return c:Lerp(Color3.new(1, 1, 1), 0.3) end },
+    { "Dark", function(c) return c:Lerp(Color3.new(), 0.35) end },
+    { "Gray", function(c) local l = c.R * 0.3 + c.G * 0.59 + c.B * 0.11 return Color3.new(l, l, l) end },
+    { "Sepia", function(c)
+        local l = c.R * 0.3 + c.G * 0.59 + c.B * 0.11
+        return Color3.new(math.min(1, l * 1.1 + 0.08), math.min(1, l * 0.9 + 0.04), l * 0.7)
+    end },
+    { "Invert", function(c) return Color3.new(1 - c.R, 1 - c.G, 1 - c.B) end },
+}
+local style = 1
 
 local DETAIL = { { "Full" }, { "High", 48, 60 }, { "Medium", 32, 150 }, { "Low", 20, 300 } } -- colors, smoothing
 local detail, dropBG = 2, false
@@ -1184,6 +1374,12 @@ local function applyLooks(raw)
     if dropBG and raw.image then
         g = cutBackground(raw)
         if not g then g, note = raw, "No plain background found, so it was kept." end
+    end
+    local paint = STYLES[style][2]
+    if paint then
+        local out = {}
+        for k, v in g do out[k] = type(k) == "number" and paint(v) or v end
+        g = out
     end
     local d = DETAIL[detail]
     if d[2] then
@@ -2180,25 +2376,118 @@ local function import()
     if not ok then st("Error: " .. tostring(err), BAD) end
 end
 
-local function importText()
-    if busy then return end
+-- shows a grid that needs no Detail/BG (text, shapes, saves). at: where, or nil for in front of you. Returns "120 blocks, about 9s."
+local function showGrid(g, n, at)
+    local b = at or groundCFrame(n, g.D)
+    if not b then error("Your character isn't loaded yet", 0) end
+    local blocks = makeBlocks(g, n, b)
+    clear()
+    curN = n
+    lastRaw, lastGrid, lastBase = nil, g, b
+    preview(blocks, b)
+    return ("%d blocks, about %s."):format(#blocks, clockText(estimate(blocks)))
+end
+
+-- runs fn unless something else is going on; errors end up in the status text
+local function guarded(fn)
+    if busy then return st("Wait for the current job, or press Stop.", WARN) end
     busy = true
-    local ok, err = pcall(function()
-        local g, unknown = textGrid(textBox.Text, textColor, math.max(1, size // 16), not upright)
-        if not g then return st("Type some text first.", BAD) end
-        local b = groundCFrame(size, g.D)
-        if not b then return st("Your character isn't loaded yet.", BAD) end
-        clear()
-        curN = size
-        local blocks = makeBlocks(g, size, b)
-        lastRaw, lastGrid, lastBase = nil, g, b
-        preview(blocks, b)
-        local skipped = #unknown > 0 and " Skipped: " .. table.concat(unknown, " ") .. "." or ""
-        st(("Text ready: %d studs wide, %d blocks, about %s.%s Press Auto Build."):format(g.W, #blocks, clockText(estimate(blocks)), skipped), #unknown > 0 and WARN or GOOD)
-    end)
+    local ok, err = pcall(fn)
     busy = false
     if not ok then st("Error: " .. tostring(err), BAD) end
 end
+
+local function importText()
+    guarded(function()
+        local g, unknown = textGrid(textBox.Text, textColor, math.max(1, size // 16), not upright)
+        if not g then return st("Type some text first.", BAD) end
+        local info = showGrid(g, size)
+        local skipped = #unknown > 0 and " Skipped: " .. table.concat(unknown, " ") .. "." or ""
+        st(("Text ready: %d studs wide, %s%s Press Auto Build."):format(g.W, info, skipped), #unknown > 0 and WARN or GOOD)
+    end)
+end
+
+for i, shape in SHAPES do
+    local b = btn(shape[1], BG, shapeList)
+    b.TextSize, b.LayoutOrder = 10, i
+    b.Activated:Connect(function()
+        guarded(function()
+            st("Making the shape...")
+            local g = shapeGrid(shape, size, textColor)
+            st(("%s ready: %dx%dx%d, %s Press Auto Build."):format(shape[1], g.W, g.H, g.D, showGrid(g, size)), GOOD)
+        end)
+    end)
+end
+
+local SAVES = "BluePrintSaves.json"
+local function loadSaves()
+    local ok, t = pcall(function() return S.HttpService:JSONDecode(readfile(SAVES)) end)
+    return ok and type(t) == "table" and t or {}
+end
+local function storeSaves(t)
+    if not pcall(function() writefile(SAVES, S.HttpService:JSONEncode(t)) end) then error("Your executor can't save files", 0) end
+end
+
+local function showSaves()
+    for _, o in saveList:GetChildren() do
+        if o:IsA("Frame") then o:Destroy() end
+    end
+    for i, s in loadSaves() do
+        if type(s) == "table" and type(s.list) == "table" then
+            local f = new("Frame", { Size = UDim2.new(1, -6, 0, 20), BackgroundTransparency = 1, LayoutOrder = i }, saveList)
+            local function add(text, col, x, w)
+                return round(new("TextButton", {
+                    Size = UDim2.new(0, w, 1, 0), Position = UDim2.fromOffset(x, 0), BackgroundColor3 = col, BorderSizePixel = 0, Text = text,
+                    TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 10, TextTruncate = Enum.TextTruncate.AtEnd,
+                }, f), 5)
+            end
+            local function open(sameSpot)
+                guarded(function()
+                    local at = sameSpot and CFrame.new(s.x + s.W // 2, s.y, s.z + s.D // 2) or nil
+                    st(("%s: %s Press Auto Build."):format(s.name, showGrid(s, size, at)), GOOD)
+                end)
+            end
+            add(("%s (%d)"):format(s.name, #s.list // 7), BG, 2, 98).Activated:Connect(function() open(false) end)
+            add("Spot", BG, 103, 38).Activated:Connect(function() open(true) end)
+            local x, sureUntil = add("X", BAD, 144, 22), 0
+            x.Activated:Connect(function()
+                if os.clock() > sureUntil then
+                    sureUntil = os.clock() + 4
+                    return st(("Delete the save \"%s\"? Press X again."):format(s.name), WARN)
+                end
+                guarded(function()
+                    local t = loadSaves()
+                    for k, v in t do
+                        if v.name == s.name then table.remove(t, k) break end
+                    end
+                    storeSaves(t)
+                    showSaves()
+                    st("Save deleted.")
+                end)
+            end)
+        end
+    end
+end
+
+saveB.Activated:Connect(function()
+    guarded(function()
+        local g, skipped = readBuild()
+        if not g then return st("You haven't built anything on this server yet.", WARN) end
+        local t = loadSaves()
+        local name = saveBox.Text:match("^%s*(.-)%s*$")
+        if name == "" then name = "Build " .. #t + 1 end
+        g.name = name
+        local at = #t + 1
+        for k, v in t do
+            if v.name == name then at = k end -- same name: replace it
+        end
+        t[at] = g
+        storeSaves(t)
+        showSaves()
+        saveBox.Text = ""
+        st(("Saved \"%s\": %d blocks.%s"):format(name, #g.list // 7, skipped > 0 and (" %d odd-shaped ones were skipped."):format(skipped) or ""), skipped > 0 and WARN or GOOD)
+    end)
+end)
 
 local loading, loaded = false, false
 local function showDecals()
@@ -2241,6 +2530,10 @@ for n, t in tabs do
     t.Activated:Connect(function()
         setTab(n)
         if n == "Decals" and not loaded then showDecals() end
+        if n == "Saves" then
+            showSaves()
+            st("Click a name to place it in front of you, or Spot for where it stood before.")
+        end
     end)
 end
 refreshB.Activated:Connect(showDecals)
@@ -2252,7 +2545,7 @@ local speeds = { { "Safe", 3, 0.1, 40, false }, { "Normal", C.workers, C.delay, 
 local speed = 2
 local function save()
     pcall(function()
-        writefile(SETTINGS, S.HttpService:JSONEncode({ size = size, speed = speed, up = upright, detail = detail, bg = dropBG }))
+        writefile(SETTINGS, S.HttpService:JSONEncode({ size = size, speed = speed, up = upright, detail = detail, bg = dropBG, style = style, thick = thick }))
     end)
 end
 
@@ -2269,6 +2562,8 @@ local function setSpeed(i)
 end
 local function setUp(v) upright, dirB.Text = v, v and "Direction: Up" or "Direction: Flat" end
 local function setDetail(i) detail, detailB.Text = i, "Detail: " .. DETAIL[i][1] end
+local function setStyle(i) style, styleB.Text = i, "Style: " .. STYLES[i][1] end
+local function setThick(n) thick, thickB.Text = n, "Thick: " .. n end
 local function setBG(v) dropBG, bgB.Text = v, v and "BG: Remove" or "BG: Keep" end
 
 local okS, saved = pcall(function() return S.HttpService:JSONDecode(readfile(SETTINGS)) end)
@@ -2278,6 +2573,8 @@ setSpeed(speeds[saved.speed] and saved.speed or 2)
 setUp(saved.up == true)
 setDetail(DETAIL[saved.detail] and saved.detail or 2)
 setBG(saved.bg == true)
+setStyle(STYLES[saved.style] and saved.style or 1)
+setThick(type(saved.thick) == "number" and math.clamp(math.round(saved.thick), 1, 8) or 1)
 
 for n, b in sizes do
     b.Activated:Connect(function() setSize(n) save() end)
@@ -2303,6 +2600,24 @@ detailB.Activated:Connect(function()
     if busy then return end
     setDetail(detail % #DETAIL + 1)
     relook()
+end)
+styleB.Activated:Connect(function()
+    if busy then return end
+    setStyle(style % #STYLES + 1)
+    relook()
+end)
+thickB.Activated:Connect(function()
+    if busy then return end
+    setThick(thick >= 8 and 1 or thick * 2)
+    save()
+    if model and lastGrid and (lastGrid.image or lastGrid.text) then
+        guarded(function()
+            local blocks = makeBlocks(lastGrid, curN, lastBase)
+            clear()
+            preview(blocks, lastBase)
+            st(("%d thick: %d blocks, about %s. Press Auto Build."):format(thick, #blocks, clockText(estimate(blocks))), GOOD)
+        end)
+    end
 end)
 bgB.Activated:Connect(function()
     if busy then return end
@@ -2344,6 +2659,24 @@ end
 rotateB.Activated:Connect(function() shift(function(b) return b * CFrame.Angles(0, math.pi / 2, 0) end) end)
 upB.Activated:Connect(function() shift(function(b) return b + Vector3.new(0, 1, 0) end) end)
 downB.Activated:Connect(function() shift(function(b) return b - Vector3.new(0, 1, 0) end) end)
+
+-- one stud left / right / away / near, seen from the camera
+local function slide(side, ahead)
+    shift(function(b)
+        local cam = workspace.CurrentCamera
+        local l = cam and cam.CFrame.LookVector or Vector3.new(0, 0, -1)
+        local f = math.abs(l.X) > math.abs(l.Z) and Vector3.new(l.X > 0 and 1 or -1, 0, 0) or Vector3.new(0, 0, l.Z > 0 and 1 or -1)
+        return b + f * ahead + Vector3.new(-f.Z, 0, f.X) * side
+    end)
+end
+leftB.Activated:Connect(function() slide(-1, 0) end)
+rightB.Activated:Connect(function() slide(1, 0) end)
+farB.Activated:Connect(function() slide(0, 1) end)
+nearB.Activated:Connect(function() slide(0, -1) end)
+
+local keyConn = S.UserInputService.InputBegan:Connect(function(i, typing)
+    if not typing and i.KeyCode == Enum.KeyCode.RightShift then gui.Enabled = not gui.Enabled end
+end)
 
 speedB.Activated:Connect(function()
     setSpeed(speed % #speeds + 1)
@@ -2396,6 +2729,7 @@ end
 gui.Destroying:Connect(function()
     halt()
     dragConn:Disconnect()
+    keyConn:Disconnect()
     chatConn:Disconnect()
 end)
 

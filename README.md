@@ -8,17 +8,31 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/freetoplayshadster-co
 
 You need the Build, Shape and Paint tools. Delete is needed for Undo and for fixing blocks that grew too far.
 
-1. Type an ID, write text, or pick one of your decals.
-2. **Import** shows a preview with the number of blocks and a time estimate.
+1. Pick what to build:
+   - **ID**: a decal, image, mesh or model ID, or a link to a picture on the web
+   - **Text**: write words, pick a color
+   - **Shapes**: ball, heart, stairs, tree and more, in the size and color you choose
+   - **Decals**: click one of your own decals
+   - **Saves**: things you built before
+2. A preview appears with the number of blocks and a time estimate. Move it with the buttons under Auto Build.
 3. **Auto Build** builds it. Stop and Auto Build again continues where it left off.
 
 | Button | What it does |
 |---|---|
 | Size | 16 to 128, or type your own (8 to 128) |
+| Direction | Flat on the ground, or Up like a wall |
+| Speed | Safe, Normal, Fast, or Old (how the first version built, to compare) |
 | Detail | Fewer colors means fewer blocks and a faster build. Full = exact colors |
 | BG | Remove cuts out a plain background |
-| Speed | Safe, Normal, Fast, or Old (how the first version built, to compare) |
+| Thick | Pictures and text 1, 2, 4 or 8 studs thick |
+| Style | Changes the colors: Vivid, Bright, Dark, Gray, Sepia, Invert |
+| Left, Right, Away, Near, Up, Down, Rotate | Move the preview one stud, or turn it |
 | Undo | Deletes your last build. Only touches blocks this script placed |
+| Right Shift | Hides or shows the menu |
+
+**Saves**: "Save everything I built" writes all your blocks on this server to a file. Click its name later to place it in front of you, or **Spot** to put it exactly where it stood. Your executor must be able to save files.
+
+**Pictures**: when Roblox doesn't let scripts read a decal, its public preview picture is used instead. Links to JPG, WebP or GIF pictures are converted by the free website wsrv.nl, so that site sees the link you typed. PNG links are read directly.
 
 After every build a speed report is copied to your clipboard and printed in the F9 console. If a build is slow, that report shows why.
 

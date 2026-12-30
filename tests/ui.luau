@@ -81,6 +81,7 @@ test("image build and undo", { files = files }, function(W, ui)
     print(W.files.clip)
     ok("report", W.files.clip and W.files.clip:find("483 blocks in"), W.files.clip)
     ok("bar hides", not ui.bar.Visible)
+    W.wait(.1) -- the simulated character moves on the next frame
     ok("went home", (W.hrp.Position - V3.new(0, 3, 0)).Magnitude < 1, W.hrp.Position)
     local wrong, extra = W.built()
     ok("world matches", wrong == 0 and extra == 0, `{wrong} {extra}`)
@@ -252,6 +253,151 @@ test("no delete tool, close while building", { noDelete = true }, function(W, ui
     W.import(1) W.fire(ui.auto) W.wait(1)
     W.press(ui.close) W.wait(2)
     ok("closes cleanly", not W.api.state().busy and #W.gui:GetChildren() == 0)
+end)
+
+local function child(o, text)
+    for _, k in o:GetDescendants() do
+        if k:IsA("TextButton") and k.Text:find(text, 1, true) then return k end
+    end
+    return nil
+end
+
+test("shapes", {}, function(W, ui)
+    W.press(ui.tabs.Shapes)
+    ok("import hidden", not ui.import.Visible and ui.auto.Parent.Visible)
+    local names = {}
+    for _, b in ui.shapes:GetChildren() do if b:IsA("TextButton") then table.insert(names, b) end end
+    ok("shape count", #names == 16, #names)
+    for _, b in names do
+        local s = W.press(b)
+        ok("shape " .. b.Text, s:find("ready") and W.api.state().model, s)
+    end
+    W.press(child(ui.shapes, "Stairs"))
+    local at = W.api.state().base.Position
+    local tallest = 0
+    for _, k in W.raw(W.api.state().model).kids do
+        if k.CFrame.Position.Z > at.Z + 4 then tallest = math.max(tallest, k.CFrame.Position.Y + k.Size.Y / 2) end
+    end
+    ok("stairs start near you", tallest > 0 and tallest < 8, tallest)
+    for _, name in { "Ball", "Star", "Stairs", "Tree", "Spiral" } do
+        W.press(child(ui.shapes, name))
+        W.press(ui.rotate)
+        local before = count(W)
+        local s = W.press(ui.auto)
+        ok(name .. " built", s:find("^Done"), s)
+        local wrong, extra = W.built()
+        ok(name .. " matches", wrong == 0 and extra == 0 and count(W) > before, `{wrong} {extra}`)
+        W.press(ui.undo) W.press(ui.undo)
+        ok(name .. " undone", count(W) == 0)
+    end
+end)
+
+-- what the player sees: rows of # and ., for each way they can look
+for _, yaw in { 0, 90, 180, 270 } do
+    test("text faces the player, turned " .. yaw, {}, function(W, ui)
+        local cf = CF.new(0, 3, 0) * CF.Angles(0, math.rad(yaw), 0)
+        W.hrp.CFrame = cf W.wait(.1)
+        W.press(ui.tabs.Text) W.press(ui.dir)
+        ui.text.Text = "F"
+        W.press(ui.import)
+        local f = cf.LookVector
+        local rows, lo = {}, math.huge
+        for _, k in W.raw(W.api.state().model).kids do
+            local p, s = k.CFrame.Position, k.Size
+            for x = p.X - s.X / 2 + .5, p.X + s.X / 2 do for y = p.Y - s.Y / 2 + .5, p.Y + s.Y / 2 do for z = p.Z - s.Z / 2 + .5, p.Z + s.Z / 2 do
+                local a = math.floor(x * math.round(-f.Z) + z * math.round(f.X) + .25)
+                rows[y // 1] = rows[y // 1] or {}
+                rows[y // 1][a] = true
+                lo = math.min(lo, a)
+            end end end
+        end
+        local see = {}
+        for y = 6, 0, -1 do
+            local l = ""
+            for a = lo, lo + 4 do l ..= rows[y][a] and "#" or "." end
+            table.insert(see, l)
+        end
+        ok("F reads right", table.concat(see, " ") == "##### #.... #.... ####. #.... #.... #....", table.concat(see, " "))
+    end)
+end
+
+test("thick and style", {}, function(W, ui)
+    W.import(1)
+    local plain = W.api.state().grid[100]
+    while ui.style.Text ~= "Style: Gray" do W.press(ui.style) end
+    local c = W.api.state().grid[100]
+    ok("gray", math.abs(c.R - c.G) < .01 and math.abs(c.G - c.B) < .01 and math.abs(plain.R - plain.B) > .02, `{plain} {c}`)
+    W.press(ui.thick) W.press(ui.thick)
+    local s = W.press(ui.auto)
+    ok("thick flat built", s:find("^Done") and count(W) == 16 * 16 * 4, count(W))
+    local low, high = math.huge, 0
+    for b in W.all do low = math.min(low, b.SPos.Y - b.SSize.Y / 2) high = math.max(high, b.SPos.Y + b.SSize.Y / 2) end
+    ok("thick goes up", low == 0 and high == 4, `{low} {high}`)
+    W.press(ui.undo) W.press(ui.undo)
+    W.press(ui.dir) W.press(ui.tabs.Text)
+    ui.text.Text = "Hi"
+    W.press(ui.import)
+    s = W.press(ui.auto)
+    local near, far = -math.huge, math.huge
+    for b in W.all do near = math.max(near, b.SPos.Z + b.SSize.Z / 2) far = math.min(far, b.SPos.Z - b.SSize.Z / 2) end
+    ok("thick text", s:find("^Done") and near - far == 4, `{near} {far} {s}`)
+end)
+
+local mine = {}
+test("save a build", { files = mine }, function(W, ui)
+    W.press(ui.tabs.Saves)
+    ok("nothing to save", W.press(ui.save):find("haven't built"), W.api.state().status)
+    W.press(ui.tabs.Shapes)
+    W.press(child(ui.shapes, "Tree")) W.press(ui.auto)
+    W.wait(1)
+    W.brick(V3.new(60.25, 1, 1), V3.new(1.5, 1, 1), C3.new(1, 0, 0)) -- not on the grid
+    W.press(ui.tabs.Saves)
+    ui.saveBox.Text = " My tree "
+    local s = W.press(ui.save)
+    ok("saved", s:find('Saved "My tree"') and s:find("1 odd"), s)
+    ui.saveBox.Text = "My tree"
+    W.press(ui.save)
+    local rows = 0
+    for _, k in ui.saves:GetChildren() do if k:IsA("Frame") then rows += 1 end end
+    ok("same name replaces", rows == 1, rows)
+    mine.cells = count(W) - 1.5
+    mine.spots = {}
+    for b in W.all do if b.SSize.X ~= 1.5 then mine.spots[tostring(b.SPos)] = tostring(b.SSize) end end
+end)
+test("load it on another server", { files = mine }, function(W, ui)
+    W.hrp.CFrame = CF.new(300, 3, 0) W.wait(.2)
+    W.press(ui.tabs.Saves)
+    local s = W.press(child(ui.saves, "Spot"))
+    ok("spot ready", s:find("My tree"), s)
+    s = W.press(ui.auto)
+    ok("rebuilt", s:find("^Done") and count(W) == mine.cells, `{s} {count(W)} {mine.cells}`)
+    local same = true
+    for b in W.all do if mine.spots[tostring(b.SPos)] ~= tostring(b.SSize) then same = false end end
+    ok("exact same spots", same)
+    W.press(child(ui.saves, "My tree")) W.press(ui.rotate)
+    s = W.press(ui.auto)
+    ok("second copy in front", s:find("^Done") and count(W) == mine.cells * 2, `{s} {count(W)}`)
+    ok("delete asks", W.press(child(ui.saves, "X")):find("again"))
+    W.press(child(ui.saves, "X"))
+    ok("deleted", child(ui.saves, "My tree") == nil)
+end)
+
+test("small screen, arrows, hide key", { screen = 330 }, function(W, ui)
+    ok("shrinks", ui.scale.Scale < .85 and ui.main.Size.Y.Offset * ui.scale.Scale <= 330, `{ui.scale.Scale} {ui.main.Size}`)
+    ok("on screen", ui.main.Position.Y.Offset + ui.main.Size.Y.Offset * ui.scale.Scale <= 330)
+    ok("arrows need a preview", W.press(ui.left):find("Import something"))
+    W.import(1)
+    local a = W.api.state().base.Position
+    W.press(ui.left) W.press(ui.far) W.press(ui.far)
+    local d = W.api.state().base.Position - a
+    ok("left is left, away is away", d.X == -1 and d.Z == -2 and d.Y == 0, d)
+    W.press(ui.right) W.press(ui.near) W.press(ui.near)
+    ok("and back", (W.api.state().base.Position - a).Magnitude == 0)
+    W.key(require("@lune/roblox").Enum.KeyCode.RightShift, true)
+    ok("typing doesn't hide", ui.gui.Enabled ~= false)
+    ui.gui.Enabled = true
+    W.key(require("@lune/roblox").Enum.KeyCode.RightShift, false)
+    ok("hidden", ui.gui.Enabled == false)
 end)
 
 -- time estimate against the simulated time

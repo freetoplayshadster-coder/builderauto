@@ -1,5 +1,20 @@
 local fs, luau, rb = require("@lune/fs"), require("@lune/luau"), require("@lune/roblox")
-local V3, CF, C3 = rb.Vector3, rb.CFrame, rb.Color3
+local V3, C3 = rb.Vector3, rb.Color3
+-- lune's own CFrame.lookAt points the wrong way, so this one does what Roblox does
+local CF = setmetatable({ lookAt = function(from, to)
+    local f = (to - from).Unit
+    local r = f:Cross(V3.new(0, 1, 0)).Unit
+    local u = r:Cross(f)
+    return rb.CFrame.new(from.X, from.Y, from.Z, r.X, u.X, -f.X, r.Y, u.Y, -f.Y, r.Z, u.Z, -f.Z)
+end }, { __index = rb.CFrame })
+do -- make sure of it
+    local at = V3.new(1, 2, 3)
+    for _, way in { V3.new(1, 0, 0), V3.new(-1, 0, 0), V3.new(0, 0, 1), V3.new(0, 0, -1) } do
+        local c = CF.lookAt(at, at + way)
+        assert((c.LookVector - way).Magnitude < 1e-4 and (c * V3.new(0, 0, -5) - at - way * 5).Magnitude < 1e-4)
+        assert((c * V3.new(1, 0, 0) - at - V3.new(-way.Z, 0, way.X)).Magnitude < 1e-4)
+    end
+end
 local function world(file, opt)
     local seed = 7
     local function rand() seed = (seed * 16807) % 2147483647 return seed / 2147483647 end
@@ -46,7 +61,7 @@ local function world(file, opt)
     bricks.DescendantAdded = { Connect = function(_, f) added[f] = true return { Disconnect = function() added[f] = nil end } end }
     local BP = { __index = { IsA = function(_, c) return c == "BasePart" end } }
     local function mk(pos, size, color)
-        local b = setmetatable({ Position = pos, Size = size, Color = color, Parent = folder, material = "none" }, BP)
+        local b = setmetatable({ Position = pos, Size = size, Color = color, Parent = folder, material = "none", SPos = pos, SSize = size }, BP)
         all[b] = true
         for f in added do f(b) end
         return b
@@ -164,7 +179,9 @@ local function world(file, opt)
                 raw.ev[k] = raw.ev[k] or { list = {}, Connect = function(e, f) table.insert(e.list, f) return { Disconnect = function() end } end }
                 return raw.ev[k]
             end
-            if k == "AbsoluteContentSize" then return rb.Vector2.new(170, 300) end
+            if k == "AbsoluteContentSize" then return rb.Vector2.new(170, 380 * (raw.scale and raw.scale() or 1)) end
+            if k == "AbsoluteSize" then return rb.Vector2.new(800, opt.screen or 700) end
+            if k == "Scale" and class == "UIScale" and raw.props.Scale == nil then return 1 end
             if raw.props[k] == nil then
                 if hasProp(class, k) then return nil end
                 error(`{k} is not a property of {class}`, 2)
@@ -210,14 +227,16 @@ local function world(file, opt)
         for _, x in ws.kids do if x.Name == k then return x end end
         return nil
     end
+    ws.CurrentCamera = { CFrame = CF.new(0, 0, 0) }
     function ws:Raycast() return { Position = V3.new(0, 0, 0) } end
     local gui = instance("Folder")
     local files = opt.files or {}
     local json = require("@lune/serde")
+    local keys = {}
     local services = {
         RunService = { Stepped = sig(stepped), Heartbeat = sig(heartbeat) },
         Players = { LocalPlayer = me },
-        UserInputService = { InputChanged = sig({}) },
+        UserInputService = { InputChanged = sig({}), InputBegan = sig(keys) },
         TextChatService = { ChatVersion = "legacy" },
         HttpService = { JSONEncode = function(_, t) return json.encode("json", t) end, JSONDecode = function(_, t) return json.decode("json", t) end, UrlEncode = function(_, t) return t end },
         AssetService = {
@@ -244,11 +263,11 @@ local function world(file, opt)
         game = { GetService = function(_, n) return services[n] end, GetObjects = function(_, u) return opt.objects and opt.objects(u, instance) or {} end, HttpGet = function(_, u) T.wait(0.1) return opt.web and opt.web(u) or error("offline") end } }
     local src = fs.readFile(file) .. [[
 
-return { C = C, toBlocks = toBlocks, voxBlocks = voxBlocks, simplify = simplify, cut = cutBackground, estimate = estimate, text = textGrid,
+return { C = C, toBlocks = toBlocks, voxBlocks = voxBlocks, simplify = simplify, cut = cutBackground, estimate = estimate, text = textGrid, SHAPES = SHAPES, shapeGrid = shapeGrid,
     report = function() return report end, learned = learned, run = runBuild, remove = runRemove, stop = function(v) stop = v end, up = function(v) upright = v end,
     state = function() return { busy = busy, status = statusL.Text, grid = lastGrid, base = lastBase, model = model, size = size, n = curN, raw = lastRaw } end,
     ui = { id = idBox, text = textBox, sizes = sizes, sizeBox = sizeBox, import = importB, auto = autoB, stop = stopB, undo = undoB, move = moveB, clear = clearB,
-        rotate = rotateB, up = upB, down = downB, dir = dirB, speed = speedB, detail = detailB, bg = bgB, tabs = tabs, close = closeB, bar = bar, fill = fill, swatches = colorRow } }]]
+        rotate = rotateB, up = upB, down = downB, dir = dirB, speed = speedB, detail = detailB, bg = bgB, tabs = tabs, saveBox = saveBox, save = saveB, saves = saveList, shapes = shapeList, thick = thickB, style = styleB, left = leftB, right = rightB, far = farB, near = nearB, main = main, scale = scale, gui = gui, close = closeB, bar = bar, fill = fill, swatches = colorRow } }]]
     local W = { stats = stats, all = all, me = me, hum = hum, hrp = hrp, respawn = spawnChar, at = at, files = files, ws = ws, gui = gui, wait = T.wait, now = function() return now end }
     local chunk = luau.load(luau.compile(src, { optimizationLevel = 1, debugLevel = 2 }), { environment = env, injectGlobals = true, debugName = "script" })
     T.spawn(function() W.api = chunk() end)
@@ -256,6 +275,8 @@ return { C = C, toBlocks = toBlocks, voxBlocks = voxBlocks, simplify = simplify,
     function W.fire(o, ev) for _, f in rawOf(o).ev[ev or "Activated"].list do T.spawn(f) end end
     function W.press(o, ev) W.fire(o, ev) T.wait(0.05) while W.api.state().busy do T.wait(0.05) end return W.api.state().status end
     W.raw = rawOf
+    W.key = function(code, typing) for f in keys do f({ KeyCode = code }, typing) end end
+    W.brick = mk
     function W.go(f)
         local fin, t0 = false, now
         running = true
