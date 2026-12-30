@@ -1870,13 +1870,13 @@ local function newPacer(all, name)
     function p.good()
         local now = os.clock()
         -- quickly back to what worked before, then carefully further
-        p.pace = math.min(1, p.pace + math.min(now - lastGood, 0.5) * (p.pace < roof * 0.8 and 0.15 or 0.03))
+        p.pace = math.min(1, p.pace + math.min(now - lastGood, 0.5) * ((lastDrop == 0 or p.pace < roof * 0.8) and 0.15 or 0.03))
         lastGood, trouble = now, trouble * 0.9
     end
-    function p.bad()
-        trouble = trouble * 0.9 + 0.1
+    function p.bad(part) -- part: how much of it was lost (0-1)
+        trouble = trouble * 0.9 + 0.1 * (part or 1)
         -- one lost action now and then is normal, several close together means we are too fast
-        if not C.burst or trouble < 0.25 or os.clock() - lastDrop < 1 then return end
+        if not C.burst or trouble < 0.3 or os.clock() - lastDrop < 1 then return end
         lastDrop, roof, p.pace = os.clock(), p.pace, math.max(0.02, p.pace * 0.6)
     end
     -- waits for this action's turn
@@ -2028,16 +2028,27 @@ function runBuild(blocks, onStatus, mine)
             stats.answers += 1
             stats.wait += t
         end
+        -- slow answers: work on more blocks at once, or most of the time would be waiting. The actions per second stay the same
+        local function inFlight()
+            return C.burst and rtt and math.clamp((rtt + learned.gap * 4) / 0.05, 1, 3) or 1
+        end
         local function patience(times, least)
             local long = 2 + lag() * 4
             return C.burst and rtt and stats.answers > 5 and math.clamp(rtt * times, least, long) or long
         end
 
+        local reached = 0 -- the farthest that something was built from: within that, distance can't be the problem
+        local function distance(block, z)
+            local br = brickOf(block)
+            local off = (br and br.Position or block.corner) - z.hover
+            return math.sqrt(off.X * off.X + off.Z * off.Z)
+        end
         -- something far away was ignored: probably out of reach, so use small zones from now on
         -- z: the zone it was built from. Returns true when distance is the likely reason
         local function ignored(block, z)
-            local off = block.corner + block.size / 2 - z.hover
-            if z.size <= C.minZone or math.max(math.abs(off.X), math.abs(off.Z)) <= C.minZone / 2 then return false end
+            if z.size > zone then return true end -- the zones just got smaller, it's done again from closer by
+            local far = distance(block, z)
+            if z.size <= C.minZone or far <= math.max(C.minZone * 0.6, reached + 0.1) then return false end
             farBad += 1
             if farBad >= 2 and zone > C.minZone then zone, learned.zone, shrink = C.minZone, C.minZone, true end
             return true
@@ -2171,7 +2182,8 @@ function runBuild(blocks, onStatus, mine)
 
         -- quick: send everything at once. sent() is called when only the server's answers are missing
         local function place(block, quick, sent, z)
-            if not brickOf(block) then
+            for try = 1, 2 do
+                if brickOf(block) then break end
                 if not build.turn() then return false, "stopped" end
                 local ev = getTool("Build")
                 if not ev then return false, "Build tool missing" end
@@ -2179,15 +2191,17 @@ function runBuild(blocks, onStatus, mine)
                 ev:FireServer(workspace.Terrain, Enum.NormalId.Top, block.corner, "detailed")
                 stats.sent += 1
                 local since = os.clock()
-                if waitFor(function() return brickOf(block) ~= nil end, patience(10, 1)) then
+                if waitFor(function() return brickOf(block) ~= nil end, patience(6, 0.6)) then
                     answered(since)
                     build.good()
+                    reached = math.max(reached, distance(block, z))
                 else
-                    if not stop and not ignored(block, z) then
+                    local far = not stop and ignored(block, z)
+                    if not stop and not far then
                         build.bad()
                         suspect.build += 1
                     end
-                    return false, "server didn't place (too far, block limit or no permission?)"
+                    if try == 2 or far or stop or not quick then return false, "server didn't place (too far, block limit or no permission?)" end
                 end
             end
             local brick = brickOf(block)
@@ -2197,18 +2211,22 @@ function runBuild(blocks, onStatus, mine)
             if not tooBig(brick, block.size) then
                 if quick and (burstOn or C.burst and sizeLeft(block) == 0) then
                     for try = 1, 2 do
+                        local wanted = sizeLeft(block)
                         sendGrow(block)
                         if not painted[brick] then sendPaint(block) end -- no need to wait for the resizes
                         if try == 1 then sent() end
                         local left = waitGrow(block)
-                        if left == 0 then shape.good() end
+                        if left == 0 then
+                            shape.good()
+                            reached = math.max(reached, distance(block, z))
+                        end
                         if left == 0 or stop or not brickOf(block) then break end
                         -- the server skipped some, find out why
                         stats.partial += 1
                         if brickOf(block) ~= brick then burstOn, learned.single = false, true break end -- resizing makes a new brick here, so only one by one works
                         if ignored(block, z) then return false, "out of reach" end
-                        suspect.shape += 1
-                        shape.bad()
+                        suspect.shape += left / wanted
+                        shape.bad(left / wanted)
                     end
                 end
                 brick = brickOf(block)
@@ -2459,7 +2477,7 @@ function runBuild(blocks, onStatus, mine)
                             end
                         elseif suspicious() then
                             if running > 0 then task.wait() else test(suspicious(), z, nextOne) end
-                        elseif running < math.max(1, 2 // pass, math.ceil(C.workers * math.min(build.pace, shape.pace, brush.pace) / pass)) then -- slower on every retry pass
+                        elseif running < math.max(1, 2 // pass, math.ceil(C.workers * inFlight() * math.min(build.pace, shape.pace, brush.pace) / pass)) then -- slower on every retry pass
                             running += 1
                             unsent += 1
                             nextOne += 1
