@@ -1691,6 +1691,9 @@ SHAPES = {
     end },
 }
 
+-- the part of a ready-made build that gets the color you choose. White = its own colors
+local MAIN = { House = RED, Castle = RED, Mushroom = RED, Rocket = RED, Gift = RED, Car = RED, Boat = RED, Lighthouse = RED, Smiley = YELLOW, Cake = PINK, Cat = ORANGE }
+
 -- all = every filled cell. Only the outside is built: the inside can't be seen and would only cost time
 local function shell(all, W, H, D, colorOf)
     local vox = { W = W, H = H, D = D, n = 0, snap = 1, free = {} }
@@ -1741,7 +1744,14 @@ function shapeGrid(shape, n, color)
         end
         if y % 8 == 7 then task.wait() end
     end
+    local main = MAIN[shape[1]]
+    if main and typeof(color) == "Color3" and math.min(color.R, color.G, color.B) > 0.95 then main = nil end
     return shell(all, W, H, D, function(v, y)
+        if v == DARKRED and main and shape[1] == "Gift" then -- the lid is a bit darker
+            v = type(color) == "function" and true or color:Lerp(Color3.new(), 0.2)
+        elseif v == main then
+            v = true
+        end
         if typeof(v) == "Color3" then return v end
         return type(color) == "function" and Color3.fromHSV(y * 12 // H / 13, 0.8, 1) or color -- rainbow: 12 bands
     end)

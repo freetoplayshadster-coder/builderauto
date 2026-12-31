@@ -779,6 +779,18 @@ test("frame", { files = {} }, function(W, ui)
     ok("only for pictures", not ui.more.frame.Parent.Visible)
 end)
 
+test("ready-made builds in your color", {}, function(W, ui)
+    W.press(ui.tabs.Shapes)
+    W.press(child(ui.shapes, "Car"))
+    local function colors() local red, green, all = 0, 0, 0 for k, c in W.api.state().grid do if type(k) == "number" then all += 1 if c.R > .7 and c.G < .3 then red += 1 elseif c.G > .9 and c.R < .1 then green += 1 end end end return red, green, all end
+    local red, green, all = colors()
+    ok("its own color", red > all * .3 and green == 0, `{red} {green} {all}`)
+    ui.hex.Text = "#00ff00"
+    W.press(ui.hex, "FocusLost")
+    local r2, g2, a2 = colors()
+    ok("green car", r2 == 0 and g2 == red and a2 == all, `{r2} {g2} {a2}`)
+end)
+
 test("bold and outlined letters", { files = {} }, function(W, ui)
     W.press(ui.tabs.Text)
     ui.text.Text = "Hm\n1"

@@ -30,7 +30,7 @@ You need the Build, Shape and Paint tools. Delete is needed for Undo and for fix
 | Letters | Normal, bold, outlined, or both |
 | Style | Changes the colors: Vivid, Bright, Dark, Gray, Sepia, Invert |
 | Left, Right, Away, Near, Up, Down, Rotate | Move the preview one stud, or turn it |
-| Colors | For text and shapes: click one, type a code like `#ff8800`, or **My picture** to put the last imported picture on it |
+| Colors | For text and shapes (ready-made builds too: white keeps their own colors): click one, type a code like `#ff8800`, or **My picture** to put the last imported picture on it |
 | Mirror | Flips the preview left to right |
 | x1 | Repeats the build 2, 3, 5 or 10 times in a row |
 | Saves > Copy the build next to me | Saves the closest build on the server, yours or a friend's: everything that touches the block nearest to you |
