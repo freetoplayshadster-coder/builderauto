@@ -2512,10 +2512,14 @@ end
 
 -- rough build time in seconds
 function estimate(blocks)
-    local actions = 0
-    for _, k in blocks do actions += k.size.X + k.size.Y + k.size.Z - 1 end -- place + paint + one per extra stud
+    local grows = 0
+    for _, k in blocks do grows += k.size.X + k.size.Y + k.size.Z - 3 end
+    local actions = grows + #blocks * 2 -- place + paint + one per extra stud
     if not C.burst then return (actions * (lag() + 0.03) + #blocks * C.delay) / C.workers * 1.1 + 2 end
-    return math.max(actions / (C.rate * 0.85), #blocks * (0.1 + lag() * 2) / C.workers) + #zonesOf(blocks, C.zone) * 0.2 + 2
+    -- the slowest of: all actions together, each tool on its own (when this server is known to limit it), and waiting for answers
+    local slowest = math.max(actions / (math.min(learned.rate or C.rate, C.rate) * 0.85), #blocks * (0.1 + lag() * 2) / C.workers,
+        #blocks * learned.build * 1.15, grows * learned.shape * 1.15, #blocks * learned.brush * 1.15)
+    return slowest + #zonesOf(blocks, C.zone, learned.reach) * (learned.reach and 0.3 or 0.2) + 1
 end
 
 -- onStatus(text, part done 0-1). mine: set that gets every brick this script placed
