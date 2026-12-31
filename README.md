@@ -21,7 +21,7 @@ You need the Build, Shape and Paint tools. Delete is needed for Undo and for fix
 |---|---|
 | Size | 16 to 128, or type your own (8 to 128) |
 | Direction | Flat on the ground, or Up like a wall |
-| Speed | Safe, Normal, Fast, or Old (how the first version built, to compare) |
+| Speed | Safe, Normal, Fast, Turbo (up to 1000 actions per second, some games may kick you for that), or Old (how the first version built, to compare) |
 | Detail | Fewer colors means fewer blocks and a faster build. Full = exact colors |
 | BG | Remove cuts out a plain background |
 | Thick | Pictures and text 1, 2, 4 or 8 studs thick. Relief = bright parts of a picture stick out further, like a 3D landscape |

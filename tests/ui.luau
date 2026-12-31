@@ -791,6 +791,25 @@ test("ready-made builds in your color", {}, function(W, ui)
     ok("green car", r2 == 0 and g2 == red and a2 == all, `{r2} {g2} {a2}`)
 end)
 
+test("turbo", { files = {} }, function(W, ui)
+    W.press(ui.sizes[32])
+    W.import(1)
+    local t = W.now()
+    W.press(ui.auto)
+    local normal = W.now() - t
+    W.press(ui.undo) W.press(ui.undo)
+    local s
+    while ui.speed.Text ~= "Speed: Turbo" do s = W.press(ui.speed) end
+    ok("warns", s:find("may kick you"), s)
+    W.import(1)
+    t = W.now()
+    s = W.press(ui.auto)
+    local took = W.now() - t
+    local wrong, extra = W.built()
+    ok("turbo is right and faster", s:find("^Done") and wrong == 0 and extra == 0 and took < normal * .7, `{s} {wrong} {extra} {took} {normal}`)
+    ok("and back to Safe", W.press(ui.speed) and ui.speed.Text == "Speed: Safe")
+end)
+
 test("bold and outlined letters", { files = {} }, function(W, ui)
     W.press(ui.tabs.Text)
     ui.text.Text = "Hm\n1"
@@ -841,7 +860,7 @@ test("small screen, arrows, hide key", { screen = 330 }, function(W, ui)
 end)
 
 -- time estimate against the simulated time
-for _, speed in { "Normal", "Fast", "Safe", "Old" } do
+for _, speed in { "Normal", "Fast", "Turbo", "Safe", "Old" } do
     test("estimate", {}, function(W, ui)
         while ui.speed.Text ~= "Speed: " .. speed do W.press(ui.speed) end
         W.press(ui.sizes[32])

@@ -93,6 +93,7 @@ do
         { "^Preview ready: ", "Önizleme hazır: " }, { "To keep it: Auto Build, then save it in the Saves tab%.", "Saklamak için: İnşa et, sonra Kayıtlar sekmesinden kaydet." },
         { "Press Auto Build to continue, or Undo to remove it%.", "Devam için İnşa et, silmek için Geri al." }, { "Press Auto Build to retry%.", "Tekrar denemek için İnşa et'e bas." }, { "Press Auto Build%.", "İnşa et'e bas." },
         { "^Text ready: (%d+) studs wide, ", "Yazı hazır: %1 stud geniş, " }, { "Skipped: ", "Atlanan: " }, { "^Type some text first%.", "Önce bir yazı yaz." }, { "^Making the shape%.%.%.", "Şekil hazırlanıyor..." }, { "^([%a ]-) ready: (%d+x)", "%1 hazır: %2" },
+        { "^Turbo sends up to 1000 actions per second%. Some games may kick you for that, so try it on something small first%.", "Turbo saniyede 1000 işleme kadar gönderir. Bazı oyunlar bunun için seni atabilir, önce küçük bir şeyde dene." },
         { "^Direction changed%. Press Import again%.", "Yön değişti. Tekrar İçe aktar'a bas." }, { "^Size set to (%d+) %(8 to 128, even numbers%)%.", "Boyut %1 oldu (8-128 arası, çift sayılar)." },
         { "^Nothing placed yet%.", "Henüz bir şey yok." }, { "^Moved in front of you %(snapped to studs%)%.", "Önüne taşındı (studlara hizalandı)." }, { "^Import something first%.", "Önce bir şey aç." }, { "^Cleared%.", "Temizlendi." }, { "^Went back to your spot%.", "Yerine geri döndün." },
         { "Your character isn't loaded yet", "Karakterin henüz yüklenmedi" }, { "Your character isn't loaded", "Karakterin yüklü değil" },
@@ -2277,7 +2278,7 @@ pcall(function()
     local v = learnedFile()[tostring(game.PlaceId)]
     if type(v) ~= "table" or os.time() - v.time > 86400 then return end
     local function num(n, low, high) return type(n) == "number" and n >= low and n <= high and n or nil end
-    learned.zone, learned.single, learned.rate = num(v.zone, 4, 64), v.single == true, num(v.rate, 5, C.rate)
+    learned.zone, learned.single, learned.rate = num(v.zone, 4, 64), v.single == true, num(v.rate, 5, 1000)
     learned.gap = num(v.gap, 0, 1) or 0
     for _, name in { "build", "shape", "brush" } do
         learned[name] = num(v[name], 0, 1) or 0
@@ -2437,7 +2438,7 @@ function runBuild(blocks, onStatus, mine)
         table.insert(conns, bricks.DescendantAdded:Connect(add))
         for _, o in bricks:GetDescendants() do add(o) end
 
-        local all = { slot = 0, rate = C.burst and learned.rate or C.rate, limited = C.burst and learned.rate ~= nil, good = 0, drop = 0 }
+        local all = { slot = 0, rate = C.burst and math.min(learned.rate or C.rate, C.rate) or C.rate, limited = C.burst and learned.rate ~= nil, good = 0, drop = 0 }
         local build, shape, brush = newPacer(all, "build"), newPacer(all, "shape"), newPacer(all, "brush") -- Build, Shape and Paint tool
 
         local function tooBig(brick, want)
@@ -3696,7 +3697,7 @@ refreshB.Activated:Connect(showDecals)
 -- settings are remembered between runs (when the executor can save files)
 local SETTINGS = "BluePrintSettings.json"
 -- name, blocks at once, pause, actions per second, send resizes together. Old = how the first version built, to compare
-local speeds = { { "Safe", 3, 0.1, 40, false }, { "Normal", C.workers, C.delay, C.rate, C.burst }, { "Fast", 32, 0, 400, true }, { "Old", 4, 0, math.huge, false } }
+local speeds = { { "Safe", 3, 0.1, 40, false }, { "Normal", C.workers, C.delay, C.rate, C.burst }, { "Fast", 32, 0, 400, true }, { "Old", 4, 0, math.huge, false }, { "Turbo", 64, 0, 1000, true } }
 local speed = 2
 local turkish = false
 local function save()
@@ -3972,6 +3973,12 @@ end)
 speedB.Activated:Connect(function()
     setSpeed(speed % #speeds + 1)
     save()
+    if busy then return end
+    if C.mode == "Turbo" then
+        st("Turbo sends up to 1000 actions per second. Some games may kick you for that, so try it on something small first.", WARN)
+    elseif speed == 1 then
+        st("Ready. Import first, then Auto Build.")
+    end
 end)
 
 clearB.Activated:Connect(function()
