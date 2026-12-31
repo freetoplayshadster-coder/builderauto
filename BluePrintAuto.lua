@@ -1164,27 +1164,33 @@ local function voxBlocks(vox, b)
             local score = covers / (w + d + h + 1) -- place + paint + resizes, and a bit for the block itself
             if score > best + 1e-6 then best, bw, bd, bh = score, w, d, h end
         end
-        return bw, bd, bh
+        return bw, bd, bh, best
     end
     local out, turned = {}, math.abs(b.LookVector.X) > 0.5
     local function snap(v) return math.round(v * 2) / 2 end
-    for y = 0, H - 1 do for z = 0, D - 1 do for x = 0, W - 1 do
+    local scores, work = {}, 0 -- what each cell could cover the last time: that only gets less, so most cells are looked at once
+    local LEVELS = max > 1 and { 12, 8, 5.5, 4, 3, 2.3, 1.8, 1.4, 1.1, 0 } or { 0 }
+    -- the blocks that cover the most per action first, then smaller and smaller ones around them
+    for _, level in LEVELS do for y = 0, H - 1 do for z = 0, D - 1 do for x = 0, W - 1 do
         local from = (y * D + z) * W + x + 1
         local key = keys[from]
-        if key then
-            local w, d, h = grow(key, from, { W - x, D - z, H - y })
+        if key and (scores[from] or math.huge) >= level then
+            local w, d, h, score = grow(key, from, { W - x, D - z, H - y })
+            scores[from] = score
+            work += 1
+            if work % 400 == 0 then task.wait() end
+            if score < level then continue end
             for yy = 0, h - 1 do for zz = 0, d - 1 do
                 local at = from + yy * layerUp + zz * rowUp
                 for xx = at, at + w - 1 do keys[xx], free[xx] = nil, nil end
             end end
-            if #out % 200 == 199 then task.wait() end
             local sz = Vector3.new(turned and d or w, h, turned and w or d)
             -- half turn around Y so the front looks at you
             local p = (b * CFrame.new(W // 2 - (x + w / 2), y + h / 2, D // 2 - (z + d / 2))).Position
             local center = Vector3.new(snap(p.X), snap(p.Y), snap(p.Z))
             table.insert(out, { size = sz, center = center, corner = center - sz / 2 + Vector3.new(0.5, 0.5, 0.5), color = colors[key] })
         end
-    end end end
+    end end end end
     return out
 end
 --VOXEL-END

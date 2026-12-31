@@ -578,9 +578,10 @@ test("load it on another server", { files = mine }, function(W, ui)
     local same = true
     for b in W.all do if mine.spots[tostring(b.SPos)] ~= tostring(b.SSize) then same = false end end
     ok("exact same spots", same)
+    W.hrp.CFrame = CF.new(100, 3, 0) W.wait(.2) -- away from the first one
     W.press(saved(ui, "My tree")) W.press(ui.rotate)
     s = W.press(ui.auto)
-    ok("second copy in front", s:find("^Done") and count(W) == mine.cells * 2, `{s} {count(W)}`)
+    ok("second copy in front", s:find("^Done") and count(W) == mine.cells * 2, `{s} {count(W)} of {mine.cells * 2}`)
     s = W.press(saved(ui, "My tree", "Share"))
     ok("share", s:find("Copied My tree") and W.files.clip:find("^BP1:"), s)
     mine.code = W.files.clip
