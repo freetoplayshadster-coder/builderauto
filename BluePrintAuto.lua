@@ -3279,13 +3279,15 @@ function runRemove(mine, onStatus)
     local total, gone = #todo, 0
     return flying(function(fly)
         local pacer, rtt = newPacer({ slot = 0, rate = C.rate }), 0.1 + lag() * 1.5
-        local zone, reach = C.burst and C.zone or C.minZone, learned.reach
+        local zone, reach = C.burst and C.zone or C.minZone, nil -- not learned.reach: a try from further away costs little here, and often works
         local reached, tooFar = 0, 0 -- see runBuild: finds out whether blocks at the edge of a zone are out of reach
         for _ = 1, 5 do
             if stop or #todo == 0 then break end
             local left, shrink = {}, false
             for _, z in zonesOf(todo, zone, reach) do
                 if stop then break end
+                -- from the middle of the zone instead of above it: everything is closer
+                z.hover = Vector3.new(z.hover.X, math.max((z.lo.Y + z.hi.Y) / 2, z.lo.Y + 3), z.hover.Z)
                 if not shrink then
                     fly(z.hover)
                     task.wait(0.12 + lag())
@@ -3342,7 +3344,6 @@ function runRemove(mine, onStatus)
             for _, k in left do k.tries = 0 end
             if shrink then
                 reach, tooFar = math.clamp(math.min(reached, (reach or math.huge) - 1), 6, 40), 0
-                learned.reach = reach
             end
             if stop then break end
             todo = left
