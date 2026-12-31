@@ -26,7 +26,7 @@ local C = {
     hover = 6,       -- height above the zone
     giveUp = 30,     -- stop after this many failures in a row
     goBack = true,   -- return to where you started when the build is finished
-    announce = true, -- credit message in chat on start
+    announce = true, -- chat messages: credit on start, and an answer when somebody uses an admin command on you
     sound = true,    -- short sound when a build is finished
 }
 local PLATE = Color3.fromRGB(163, 162, 165)
@@ -70,7 +70,7 @@ do
         Arch = "Kemer", Stairs = "Merdiven", Spiral = "Sarmal", Tree = "Ağaç", Wall = "Duvar", Floor = "Zemin",
     }
     -- "Name: Value" buttons
-    local NAMES = { Direction = "Yön", Speed = "Hız", Detail = "Detay", BG = "Fon", Thick = "Kalınlık", Style = "Stil", Board = "Pano", Letters = "Harfler", Frame = "Çerçeve", Sound = "Ses", ["Go back"] = "Geri dön", Credit = "Sohbet" }
+    local NAMES = { Direction = "Yön", Speed = "Hız", Detail = "Detay", BG = "Fon", Thick = "Kalınlık", Style = "Stil", Board = "Pano", Letters = "Harfler", Frame = "Çerçeve", Sound = "Ses", ["Go back"] = "Geri dön", Chat = "Sohbet" }
     local VALUES = {
         Flat = "Yatay", Up = "Dik", Safe = "Güvenli", Normal = "Normal", Fast = "Hızlı", Old = "Eski", Full = "Tam", High = "Yüksek", Medium = "Orta", Low = "Düşük", Keep = "Kalsın", Remove = "Sil",
         Relief = "Kabartma", Bold = "Kalın", Outline = "Çerçeveli", Both = "İkisi", Vivid = "Canlı", Bright = "Parlak", Dark = "Koyu", Gray = "Gri", Sepia = "Sepya", Invert = "Negatif", None = "Yok", Black = "Siyah", White = "Beyaz", Blue = "Mavi", Red = "Kırmızı", Wood = "Ahşap",
@@ -111,6 +111,7 @@ do
         { "changed after it was built", "yapıldıktan sonra değişti" }, { "unknown%.", "bilinmiyor." },
         { "^Guarding your build %((%d+) repaired, (%d+) added blocks deleted%)%. Press Stop or Guard to end%.", "Yapın korunuyor (%1 onarıldı, %2 yabancı blok silindi). Bitirmek için Durdur veya Koru'ya bas." },
         { "Last added by (.-)%.", "Son ekleyen: %1." }, { "(%d+) blocks can't be repaired yet: ", "%1 blok henüz onarılamadı: " }, { "You need the Delete tool to remove what others add%.", "Başkalarının eklediğini silmek için Delete aleti lazım." },
+        { "It goes on when you have them back%.", "Geri alınca devam eder." }, { "^Your tools were cleared%. Get them back, then Auto Build continues where it was%.", "Aletlerin silindi. Geri al, sonra İnşa et kaldığı yerden devam eder." },
         { "^Stopped guarding, (%d+) blocks were repaired and (%d+) added ones deleted%.", "Koruma bitti: %1 blok onarıldı, %2 yabancı blok silindi." },
         { "^Guard on: after Auto Build the build is watched until you press Stop%. It's repaired, and what others add is deleted%.", "Koruma açık: İnşa et bitince Durdur'a basana kadar yapı izlenir, onarılır ve başkalarının eklediği silinir." }, { "^Guard off%.", "Koruma kapalı." },
         -- removing
@@ -374,7 +375,7 @@ local thickB, styleB, boardB
 tabRows.thick, thickB, styleB, boardB = buttons({ "Thick: 1", "Style: Normal", "Board: None" }, 10)
 more.test = btn("Find the fastest speed", Color3.fromRGB(60, 160, 100), body)
 more.row1, more.language, more.sound = buttons({ "Language: English", "Sound: On" }, 10)
-more.row2, more.back, more.credit = buttons({ "Go back: On", "Credit: On" }, 10)
+more.row2, more.back, more.credit = buttons({ "Go back: On", "Chat: On" }, 10)
 more.frameRow, more.frame = buttons({ "Frame: None" }, 10)
 local importB = btn("1. Import (preview)", Color3.fromRGB(60, 160, 100), body)
 r = row()
@@ -2606,7 +2607,14 @@ function runBuild(blocks, onStatus, mine)
 
     return flying(function(fly, conns)
         table.insert(conns, bricks.DescendantAdded:Connect(add))
-        for _, o in bricks:GetDescendants() do add(o) end
+        local found = false
+        for _, f in bricks:GetChildren() do -- only your own folder: much less to go through than everybody's bricks
+            if f.Name == LP.Name then
+                found = true
+                for _, o in f:GetDescendants() do add(o) end
+            end
+        end
+        if not found then for _, o in bricks:GetDescendants() do add(o) end end
 
         local all = { slot = 0, rate = C.burst and math.min(learned.rate or C.rate, C.rate) or C.rate, limited = C.burst and learned.rate ~= nil, good = 0, drop = 0 }
         local build, shape, brush = newPacer(all, "build"), newPacer(all, "shape"), newPacer(all, "brush") -- Build, Shape and Paint tool
@@ -3313,24 +3321,15 @@ function runBuild(blocks, onStatus, mine)
 end
 
 local function halfKey(p) return math.floor(p.X * 2 + 0.5) .. "," .. math.floor(p.Y * 2 + 0.5) .. "," .. math.floor(p.Z * 2 + 0.5) end
+-- the same as one number, for the scans that run all the time (half studs, up to 32000 studs from the middle of the map)
+local function spot(p) return (math.floor(p.X * 2 + 0.5) + 65536) * 17179869184 + (math.floor(p.Y * 2 + 0.5) + 65536) * 131072 + math.floor(p.Z * 2 + 0.5) + 65536 end
 -- by owner, place and size instead of the brick itself: far away bricks can be unloaded and come back
 local function brickKey(o) return o.Parent.Name .. ":" .. halfKey(o.Position) .. ":" .. halfKey(o.Size) end
 
--- everything that is on the server right now, so Guard never touches what was there before you built
-function patrol.present()
-    local set = {}
-    local bricks = workspace:FindFirstChild("Bricks")
-    for _, o in bricks and bricks:GetDescendants() or {} do
-        if o:IsA("BasePart") and o.Parent then set[brickKey(o)] = true end
-    end
-    return set
-end
-
--- looks at a finished build, changes nothing. before: from patrol.present
--- returns: how many blocks are gone or changed, bricks that don't belong there (brick -> its key), how many, who placed one of them
-function patrol.look(blocks, before)
-    local at, odd, n = {}, {}, 0
-    local bad, count, who = {}, 0, nil
+-- the space Guard looks after: around the build, and what hangs over it. Returns its lowest and highest corner
+local boxOf, boxCount, boxLow, boxHigh -- the last answer, it's asked for again and again
+function patrol.box(blocks)
+    if boxOf == blocks and boxCount == #blocks then return boxLow, boxHigh end
     local x0, y0, z0, x1, y1, z1 = math.huge, math.huge, math.huge, -math.huge, -math.huge, -math.huge
     for _, k in blocks do
         local a = k.corner - Vector3.new(0.5, 0.5, 0.5)
@@ -3338,26 +3337,68 @@ function patrol.look(blocks, before)
         x0, y0, z0 = math.min(x0, a.X), math.min(y0, a.Y), math.min(z0, a.Z)
         x1, y1, z1 = math.max(x1, b.X), math.max(y1, b.Y), math.max(z1, b.Z)
     end
-    x0, y0, z0, x1, y1, z1 = x0 - 3, y0 - 3, z0 - 3, x1 + 3, y1 + 10, z1 + 3 -- around the build, and what hangs over it
+    boxOf, boxCount, boxLow, boxHigh = blocks, #blocks, Vector3.new(x0 - 3, y0 - 3, z0 - 3), Vector3.new(x1 + 3, y1 + 10, z1 + 3)
+    return boxLow, boxHigh
+end
+
+-- every brick that touches a box. Going through all bricks of a full server freezes the game for a moment, so Roblox does the searching
+-- expected: there should be something, so when nothing is found look again the slow way
+local function bricksIn(lo, hi, expected)
     local bricks = workspace:FindFirstChild("Bricks")
-    for _, o in bricks and bricks:GetDescendants() or {} do
+    if not bricks then return {} end
+    local ok, found = pcall(function()
+        local only = OverlapParams.new()
+        only.FilterType = Enum.RaycastFilterType.Include
+        only.FilterDescendantsInstances = { bricks }
+        return workspace:GetPartBoundsInBox(CFrame.new((lo + hi) / 2), hi - lo, only)
+    end)
+    if ok and (#found > 0 or not expected) then return found end
+    local out = {}
+    for _, o in bricks:GetDescendants() do
         if o:IsA("BasePart") and o.Parent then
-            local p, h, own = o.Position, o.Size / 2, o.Parent.Name == LP.Name
-            if own then at[halfKey(p)] = o end
-            if p.X - h.X < x1 and p.X + h.X > x0 and p.Y - h.Y < y1 and p.Y + h.Y > y0 and p.Z - h.Z < z1 and p.Z + h.Z > z0 and not before[brickKey(o)] then
-                if own then
-                    odd[o] = true
-                else
-                    bad[o] = brickKey(o)
-                    count += 1
-                    who = o.Parent.Name
-                end
-            end
+            local a, b = o.Position - o.Size / 2, o.Position + o.Size / 2
+            if a.X < hi.X and b.X > lo.X and a.Y < hi.Y and b.Y > lo.Y and a.Z < hi.Z and b.Z > lo.Z then table.insert(out, o) end
         end
     end
-    for _, k in blocks do
-        local o = at[halfKey(k.corner - Vector3.new(0.5, 0.5, 0.5) + k.size / 2)]
-        if o and (o.Size - k.size).Magnitude <= 0.1 then
+    return out
+end
+
+-- what is there right now, so Guard never touches what was there before you built
+function patrol.present(blocks)
+    local set = {}
+    for _, o in bricksIn(patrol.box(blocks)) do
+        if o.Parent then set[brickKey(o)] = true end
+    end
+    return set
+end
+
+-- looks at a finished build, changes nothing. before: from patrol.present
+-- returns: how many blocks are gone or changed, bricks that don't belong there (brick -> its key), how many, who placed one of them
+patrol.missing = missingTools
+function patrol.look(blocks, before)
+    local at, odd, n = {}, {}, 0
+    local bad, count, who = {}, 0, nil
+    local lo, hi = patrol.box(blocks)
+    for i, o in bricksIn(lo, hi, true) do
+        if i % 500 == 0 then task.wait() end -- big builds: a bit per frame, so the game never stutters
+        if not o.Parent then
+            continue
+        elseif o.Parent.Name == LP.Name then
+            at[spot(o.Position)] = o
+            odd[o] = true
+        elseif not before[brickKey(o)] then
+            bad[o] = brickKey(o)
+            count += 1
+            who = o.Parent.Name
+        end
+    end
+    for i, k in blocks do
+        if i % 500 == 0 then task.wait() end
+        if k.spotSize ~= k.size then -- the size of a block can change when it's split up
+            k.spotSize, k.spot = k.size, spot(k.corner - Vector3.new(0.5, 0.5, 0.5) + k.size / 2)
+        end
+        local o = at[k.spot]
+        if o and o.Parent and (o.Size - k.size).Magnitude <= 0.1 then
             odd[o] = nil
             local c = o.Color
             if math.abs(c.R - k.color.R) + math.abs(c.G - k.color.G) + math.abs(c.B - k.color.B) >= 0.05 or k.material and o.Material ~= k.material then
@@ -3368,6 +3409,9 @@ function patrol.look(blocks, before)
         else
             n += 1
         end
+    end
+    for o in odd do -- not a part of the build, but it was already there or it's gone by now
+        if not o.Parent or before[brickKey(o)] then odd[o] = nil end
     end
     -- your own blocks that somebody resized: a piece that's too small can grow again, anything else is in the way
     for o in odd do
@@ -3535,12 +3579,18 @@ end
 local function watch(blocks, this)
     local repaired, removed, who, why = 0, 0, nil, nil
     local pause, noDelete = 1, 0
+    local gone -- tools you don't have right now
     local changed = false
     local conns = {}
     local bricks = workspace:FindFirstChild("Bricks")
     if bricks then
+        local lo, hi = patrol.box(blocks)
         for _, event in { bricks.DescendantAdded, bricks.DescendantRemoving } do
-            table.insert(conns, event:Connect(function() changed = true end))
+            table.insert(conns, event:Connect(function(o)
+                if changed or not o:IsA("BasePart") then return end
+                local a, b = o.Position - o.Size / 2, o.Position + o.Size / 2 -- only what happens here, not on the rest of the server
+                changed = a.X < hi.X and b.X > lo.X and a.Y < hi.Y and b.Y > lo.Y and a.Z < hi.Z and b.Z > lo.Z
+            end))
         end
     end
     local left = 0
@@ -3551,7 +3601,8 @@ local function watch(blocks, this)
         if who then text ..= " Last added by " .. who .. "." end
         if left > 0 then text ..= (" %d blocks can't be repaired yet: %s."):format(left, why or "unknown") end
         if os.clock() < noDelete then text ..= " You need the Delete tool to remove what others add." end
-        st(text, (left > 0 or os.clock() < noDelete) and WARN or GOOD)
+        if gone then text ..= " Missing tools: " .. gone .. ". It goes on when you have them back." end
+        st(text, (gone or left > 0 or os.clock() < noDelete) and WARN or GOOD)
         -- right after something is placed or deleted, or every 3 seconds: paint gives no signal
         local began = os.clock()
         while not stop and guard and os.clock() - began < math.max(3, pause) and not (changed and os.clock() - began >= pause) do task.wait(0.1) end
@@ -3559,17 +3610,19 @@ local function watch(blocks, this)
         changed = false
         local n, bad, count, name = patrol.look(blocks, this.before)
         if os.clock() < noDelete then count = 0 end
-        if (n > 0 or count > 0) and alive() then
+        gone = (n > 0 or count > 0) and alive() and patrol.missing() or nil
+        if (n > 0 or count > 0) and alive() and not gone then
             home, bar.Visible = myCFrame() or home, true
             if count > 0 then
-                local gone, problem = clean(bad, this.before)
-                removed += gone
+                local deleted, problem = clean(bad, this.before)
+                removed += deleted
                 who = name or who
                 if problem then noDelete = os.clock() + 10 end
             end
             left = 0
             if n > 0 and not stop then
-                local _, failed, reason = runBuild(blocks, progress, this.mine)
+                local ok, _, failed, reason = pcall(runBuild, blocks, progress, this.mine)
+                if not ok then failed, reason = n, tostring(_) end -- for example: the tools were taken away right now
                 left, why = failed, reason
                 repaired += math.max(0, n - failed)
             end
@@ -3603,7 +3656,7 @@ function auto()
             if model then model.Parent = nil end
             local this = jobs[#jobs]
             if not this or this.grid ~= lastGrid or this.base ~= lastBase then
-                this = { grid = lastGrid, base = lastBase, mine = {}, before = patrol.present() }
+                this = { grid = lastGrid, base = lastBase, mine = {}, before = patrol.present(blocks) }
                 table.insert(jobs, this)
             elseif guard then -- building it again: first remove what others put there in the meantime
                 local _, bad, count = patrol.look(blocks, this.before)
@@ -4096,7 +4149,7 @@ do -- More tab
         setLanguage(turkish)
         save()
     end)
-    for key, v in { sound = { "sound", "Sound: ", more.sound }, back = { "goBack", "Go back: ", more.back }, credit = { "announce", "Credit: ", more.credit } } do
+    for key, v in { sound = { "sound", "Sound: ", more.sound }, back = { "goBack", "Go back: ", more.back }, credit = { "announce", "Chat: ", more.credit } } do
         if saved[key] ~= nil then C[v[1]] = saved[key] == true end
         local function label() put(v[3], v[2] .. (C[v[1]] and "On" or "Off")) end
         label()
@@ -4342,11 +4395,23 @@ closeB.Activated:Connect(function()
     gui:Destroy()
 end)
 
--- say "glitchmuz" yourself to stop and go back to where you started (other players can't trigger it)
+-- chat (a function of its own, because Luau allows 200 local variables per function)
+task.spawn(function()
+local chatConns = {}
+local function plain(text) return (tostring(text):lower():gsub("[^%w]", "")) end
+-- is this you? The start of your username or display name is enough, like in admin commands
+local function isMe(who)
+    who = plain(who)
+    for _, name in { plain(LP.Name), plain(LP.DisplayName) } do
+        if #name > 0 and (who == name or #who >= 3 and name:sub(1, #who) == who) then return true end
+    end
+    return false
+end
+
+-- say "glitch" and your own name (or "glitch me") to stop and go back to where you started. Other players can't trigger it
 local returning = false
-local function goHome(text)
-    local msg = tostring(text):lower():gsub("[^%w]", "")
-    if returning or not msg:find("glitchmuz", 1, true) then return end
+local function goHome()
+    if returning then return end
     returning = true
     task.spawn(function()
         if busy then
@@ -4364,19 +4429,81 @@ local function goHome(text)
     end)
 end
 
-local chatConn
-if S.TextChatService.ChatVersion == Enum.ChatVersion.TextChatService then
-    chatConn = S.TextChatService.MessageReceived:Connect(function(m)
-        if m.TextSource and m.TextSource.UserId == LP.UserId then goHome(m.Text) end
-    end)
-else
-    chatConn = LP.Chatted:Connect(goHome)
+-- answers when somebody uses an admin command on you
+local COMMANDS = { clearinv = "clearinv", clearinventory = "clearinv", glitch = "glitch", kill = "kill", jail = "jail", freeze = "freeze", fling = "fling", punish = "punish", explode = "explode", blind = "blind" }
+local quiet = 0 -- no answers before this time, so it never spams
+local function complain(command)
+    if not C.announce or os.clock() < quiet then return end
+    quiet = os.clock() + 10
+    task.delay(0.7, say, ("Aye mate! Why you %s me!"):format(command))
 end
+
+local function heard(text, own)
+    text = tostring(text)
+    if own then
+        local who = plain(text):match("^glitch(.+)$")
+        if who and (who == "me" or isMe(who)) then goHome() end
+    end
+    local sign, word, who = text:match("^%s*(%p*)(%a+)%s+(%S+)%s*$") -- ;clearinv name  or  clearinv name1,name2
+    local command = word and COMMANDS[word:lower()]
+    if not command or sign == "" and command ~= "clearinv" then return end -- without a sign in front, "kill bob" is just talking
+    for one in who:gmatch("[^,]+") do
+        local all = one:lower() == "all" or one:lower() == "everyone" or one:lower() == "others" and not own
+        if all or isMe(one) or own and one:lower() == "me" then
+            if own then quiet = os.clock() + 10 else complain(command) end -- you did it yourself
+            return
+        end
+    end
+end
+
+if S.TextChatService.ChatVersion == Enum.ChatVersion.TextChatService then
+    table.insert(chatConns, S.TextChatService.MessageReceived:Connect(function(m)
+        if m.TextSource then heard(m.Text, m.TextSource.UserId == LP.UserId) end
+    end))
+else
+    local function listen(player)
+        table.insert(chatConns, player.Chatted:Connect(function(text) heard(text, player == LP) end))
+    end
+    for _, player in S.Players:GetPlayers() do listen(player) end
+    table.insert(chatConns, S.Players.PlayerAdded:Connect(listen))
+end
+
+-- commands don't always show up in the chat: all your tools gone at once while you are alive means the same
+local function toolCount()
+    local ch, n = LP.Character, 0
+    local human = ch and ch:FindFirstChildOfClass("Humanoid")
+    if not human or human.Health <= 0 then return nil end
+    for _, place in { ch, LP:FindFirstChild("Backpack") } do
+        for _, t in place:GetChildren() do
+            if t:IsA("Tool") then n += 1 end
+        end
+    end
+    return n, ch
+end
+task.spawn(function()
+    local had, body = toolCount()
+    while gui.Parent do
+        task.wait(1)
+        local n, ch = toolCount()
+        if n == 0 and had and had >= 3 and ch == body then
+            task.wait(1) -- a new character gets its tools a moment later, so look twice
+            n, ch = toolCount()
+            if n == 0 and ch == body and gui.Parent then
+                complain("clearinv")
+                if not busy then st("Your tools were cleared. Get them back, then Auto Build continues where it was.", WARN) end
+            end
+        end
+        had, body = n, ch
+    end
+end)
+gui.Destroying:Connect(function()
+    for _, c in chatConns do c:Disconnect() end
+end)
+end)
 gui.Destroying:Connect(function()
     halt()
     dragConn:Disconnect()
     keyConn:Disconnect()
-    chatConn:Disconnect()
 end)
 
 if C.announce then task.delay(1, say, "Blue Print script made by MuZo") end

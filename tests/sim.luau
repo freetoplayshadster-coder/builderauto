@@ -53,9 +53,11 @@ local function world(file, opt)
     function T.spawn(f, ...) resume(coroutine.create(f), ...) end
     function T.delay(t, f, ...) local a = { ... } at(now + t, function() T.spawn(f, table.unpack(a)) end) end
 
-    local me = { Name = "Me", UserId = 77 }
+    local me = { Name = "Me", DisplayName = "Cool_Builder", UserId = 77 }
     local bricks, all, stats = { Name = "Bricks" }, {}, { sent = 0, peak = 0, dropped = 0 }
     local folder = { Name = "Me", Parent = bricks }
+    function bricks:GetChildren() return { folder } end
+    function folder:GetDescendants() local o = {} for b in all do if b.Parent == folder then table.insert(o, b) end end return o end
     local added = {}
     function bricks:GetDescendants() local o = {} for b in all do table.insert(o, b) end return o end
     bricks.DescendantAdded = { Connect = function(_, f) added[f] = true return { Disconnect = function() added[f] = nil end } end }
@@ -232,6 +234,17 @@ local function world(file, opt)
         return nil
     end
     ws.CurrentCamera = { CFrame = CF.new(0, 0, 0) }
+    if not opt.oldEngine then
+        function ws:GetPartBoundsInBox(cf, size, only)
+            assert(only.FilterDescendantsInstances[1] == bricks)
+            local lo, hi, o = cf.Position - size / 2, cf.Position + size / 2, {}
+            for b in all do
+                local m, n = b.Position - b.Size / 2, b.Position + b.Size / 2
+                if b.Parent and m.X < hi.X and n.X > lo.X and m.Y < hi.Y and n.Y > lo.Y and m.Z < hi.Z and n.Z > lo.Z then table.insert(o, b) end
+            end
+            return o
+        end
+    end
     function ws:Raycast() return { Position = V3.new(0, 0, 0) } end
     local gui = instance("Folder")
     local files = opt.files or {}
@@ -255,7 +268,11 @@ local function world(file, opt)
             CreateEditableMeshAsync = function(_, id) error("no access to mesh " .. tostring(id)) end,
         },
     }
-    me.Chatted = sig({})
+    local chats, said, others = { Me = {}, Admin = {} }, {}, { me, { Name = "Admin", UserId = 5 } }
+    for _, player in others do player.Chatted = sig(chats[player.Name]) end
+    services.Players.GetPlayers = function() return others end
+    services.Players.PlayerAdded = sig({})
+    services.ReplicatedStorage = { DefaultChatSystemChatEvents = { SayMessageRequest = { FireServer = function(_, m) table.insert(said, m) end } } }
     hrp.CFrame = CF.new(0, 3, 0)
     hrp.Position = V3.new(0, 3, 0)
     local env = { task = T, os = { clock = function() return now end, time = function() return (opt.date or 1e9) + now // 1 end }, Vector3 = V3, Vector2 = rb.Vector2, CFrame = CF, Color3 = C3,
@@ -263,17 +280,19 @@ local function world(file, opt)
         Enum = setmetatable({ NormalId = { Right = "R", Top = "T", Back = "B", Left = "L" }, ChatVersion = { TextChatService = "new" }, ResamplerMode = { Pixelated = 1 } },
             { __index = function(_, k) return rb.Enum[k] end }),
         Instance = { new = instance }, Content = { fromAssetId = function(i) return i end },
-        RaycastParams = { new = function() return {} end }, workspace = ws, gethui = function() return gui end, warn = function() end, print = function(...) files.printed = ... if opt.dbg then print(...) end end, setclipboard = function(m) files.clip = m end,
+        OverlapParams = { new = function() return {} end }, RaycastParams = { new = function() return {} end }, workspace = ws, gethui = function() return gui end, warn = function() end, print = function(...) files.printed = ... if opt.dbg then print(...) end end, setclipboard = function(m) files.clip = m end,
         readfile = function(f) return files[f] or error("no file") end, writefile = function(f, t) files[f] = t end,
         game = { GetService = function(_, n) return services[n] end, GetObjects = function(_, u) return opt.objects and opt.objects(u, instance) or {} end, HttpGet = function(_, u) T.wait(0.1) return opt.web and opt.web(u) or error("offline") end } }
     local src = fs.readFile(file) .. [[
 
 return { C = C, toBlocks = toBlocks, makeBlocks = makeBlocks, voxBlocks = voxBlocks, voxelize = voxelize, simplify = simplify, cut = cutBackground, estimate = estimate, text = textGrid, SHAPES = SHAPES, shapeGrid = shapeGrid,
-    report = function() return report end, guardOn = function() return guard end, learned = learned, run = runBuild, remove = runRemove, stop = function(v) stop = v end, up = function(v) upright = v end,
+    report = function() return report end, guardOn = function() return guard end, patrol = patrol, learned = learned, run = runBuild, remove = runRemove, stop = function(v) stop = v end, up = function(v) upright = v end,
     state = function() return { busy = busy, status = statusL.Text, grid = lastGrid, base = lastBase, model = model, size = size, n = curN, raw = lastRaw } end,
     ui = { id = idBox, text = textBox, sizes = sizes, sizeBox = sizeBox, import = importB, auto = autoB, stop = stopB, undo = undoB, move = moveB, clear = clearB,
         rotate = rotateB, up = upB, down = downB, dir = dirB, speed = speedB, detail = detailB, bg = bgB, tabs = tabs, list = list, saveBox = saveBox, save = saveB, more = more, status = statusL, mirror = mirrorB, copies = copiesB, guard = guardB, hex = hexBox, picture = pictureB, wipe = wipeB, board = boardB, saves = saveList, shapes = shapeList, thick = thickB, style = styleB, left = leftB, right = rightB, far = farB, near = nearB, main = main, body = body, foot = foot, scale = scale, gui = gui, close = closeB, bar = bar, fill = fill, swatches = colorRow } }]]
-    local W = { stats = stats, all = all, me = me, hum = hum, hrp = hrp, respawn = spawnChar, at = at, files = files, ws = ws, gui = gui, wait = T.wait, now = function() return now end }
+    local W = { said = said, chat = function(name, text) for f in chats[name] do f(text) end end,
+        clearinv = function() for _, t in tools do t.Parent = nil end end, giveTools = function() for _, t in tools do t.Parent = bp end end,
+        stats = stats, all = all, me = me, hum = hum, hrp = hrp, respawn = spawnChar, at = at, files = files, ws = ws, gui = gui, wait = T.wait, now = function() return now end }
     local chunk = luau.load(luau.compile(src, { optimizationLevel = 1, debugLevel = 2 }), { environment = env, injectGlobals = true, debugName = "script" })
     T.spawn(function() W.api = chunk() end)
     -- presses a button (or fires another event) and waits until the script is idle again

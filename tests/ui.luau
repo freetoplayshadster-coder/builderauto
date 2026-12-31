@@ -520,7 +520,7 @@ test("guard stays on", { files = guardFiles }, function(W, ui)
     ok("remembered", W.api.guardOn(), guardFiles["BluePrintSettings.json"])
 end)
 
-test("guard without the Delete tool", { noDelete = true }, function(W, ui)
+test("guard without the Delete tool or fast search", { noDelete = true, oldEngine = true }, function(W, ui)
     W.import(3)
     local base = W.api.state().base.Position
     W.press(ui.guard) W.fire(ui.auto)
@@ -529,6 +529,67 @@ test("guard without the Delete tool", { noDelete = true }, function(W, ui)
     W.brick(base + V3.new(.5, 1.5, .5), V3.one, C3.new(1, 0, 0)).Parent = { Name = "Griefer" }
     t = W.now() repeat W.wait(.2) until status():find("need the Delete tool") or W.now() - t > 30
     ok("says so and keeps repairing", status():find("need the Delete tool") and status():find("^Guarding"), status())
+    W.press(ui.stop)
+end)
+
+test("chat commands", {}, function(W, ui)
+    W.wait(12)
+    ok("credit", #W.said == 1 and W.said[1]:find("MuZo"), #W.said)
+    local function answers(who, text)
+        local n = #W.said
+        W.chat(who, text) W.wait(1)
+        local answer = #W.said > n and W.said[#W.said] or nil
+        W.wait(11)
+        return answer
+    end
+    for _, text in { "clearinv Me", ";clearinv cool", ":clearinv coolbuilder,bob", "clearinv Cool_Builder", ";clearinv all" } do
+        ok("answers " .. text, answers("Admin", text) == "Aye mate! Why you clearinv me!", text)
+    end
+    ok("other commands", answers("Admin", ";kill cool") == "Aye mate! Why you kill me!")
+    for _, text in { "clearinv bob", "clearinv co", "kill me", "kill cool", "I will clearinv cool now", "clearinv", "hi", ";kick cool" } do ok("silent at " .. text, answers("Admin", text) == nil, text) end
+    ok("not at yourself", answers("Me", ";clearinv me") == nil)
+    W.chat("Admin", "clearinv cool") W.chat("Admin", "clearinv cool") W.wait(1)
+    local n = #W.said W.chat("Admin", "clearinv cool") W.wait(3)
+    ok("doesn't spam", #W.said == n, `{n} {#W.said}`)
+    W.wait(12)
+    n = #W.said
+    W.clearinv() W.wait(5)
+    ok("notices empty hands", #W.said == n + 1 and ui.status.Text:find("tools were cleared"), ui.status.Text)
+    W.wait(20)
+    ok("says it once", #W.said == n + 1)
+    W.giveTools() W.wait(3) W.hum.Health = 0 W.wait(1) W.clearinv() W.wait(5) W.respawn() W.hum.Health = 100 W.wait(5)
+    ok("dying is not a clearinv", #W.said == n + 1)
+    W.press(ui.more.credit)
+    ok("can be switched off", answers("Admin", "clearinv cool") == nil)
+end)
+
+test("glitch and your name", {}, function(W, ui)
+    W.press(ui.sizes[64])
+    W.import(1)
+    local home = W.hrp.CFrame
+    for _, text in { "glitch cool", "GlitchCool_Builder", "glitch me", ";glitch Me" } do
+        W.fire(ui.auto) W.wait(2)
+        W.chat("Admin", text) W.chat("Me", "glitch bob") W.wait(.5)
+        ok("others can't stop you", W.api.state().busy)
+        W.chat("Me", text) W.wait(3)
+        ok("stops and goes back: " .. text, not W.api.state().busy and (W.hrp.CFrame.Position - home.Position).Magnitude < 1, W.api.state().status)
+    end
+end)
+
+test("guard survives a clearinv", {}, function(W, ui)
+    W.import(3)
+    W.press(ui.guard) W.fire(ui.auto)
+    local function status() return W.api.state().status end
+    local function until_(text, most) local t = W.now() repeat W.wait(.1) until status():find(text) or W.now() - t > most end
+    until_("^Guarding", 100)
+    local n, gone = count(W), 0
+    W.clearinv()
+    for b in table.clone(W.all) do if gone < 3 then gone += 1 W.all[b] = nil b.Parent = nil end end
+    until_("Missing tools", 30)
+    ok("waits for the tools", status():find("^Guarding") and status():find("Missing tools: Build, Shape, Paint"), status())
+    W.giveTools()
+    until_("3 repaired", 30)
+    ok("goes on", count(W) == n and status():find("3 repaired"), status())
     W.press(ui.stop)
 end)
 
@@ -770,11 +831,11 @@ for name, opt in { fine = {}, laggy = { ping = .3 }, ["tool limit"] = { cooldown
         local before = count(W)
         ok("not on top of a build", W.press(ui.more.test):find("^There are blocks here") and count(W) == before)
         W.press(ui.more.sound) W.press(ui.more.credit) W.press(ui.more.back)
-        ok("switches", ui.more.sound.Text == "Sound: Off" and ui.more.credit.Text == "Credit: Off" and ui.more.back.Text == "Go back: Off")
+        ok("switches", ui.more.sound.Text == "Sound: Off" and ui.more.credit.Text == "Chat: Off" and ui.more.back.Text == "Go back: Off")
     end)
 end
 test("switches are remembered", { files = files }, function(W, ui)
-    ok("switches kept", ui.more.sound.Text == "Sound: Off" and ui.more.credit.Text == "Credit: Off" and ui.more.back.Text == "Go back: Off")
+    ok("switches kept", ui.more.sound.Text == "Sound: Off" and ui.more.credit.Text == "Chat: Off" and ui.more.back.Text == "Go back: Off")
     ok("still English", ui.auto.Text == "2. Auto Build")
 end)
 

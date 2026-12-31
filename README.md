@@ -38,7 +38,7 @@ You need the Build, Shape and Paint tools. Delete is needed for Undo and for fix
 | Undo | Deletes your last build. Only touches blocks this script placed |
 | More > Find the fastest speed | Builds the same small thing at every speed, deletes it again and keeps the fastest. Stand on an empty flat spot |
 | More > Language | English or Turkish. Follows your Roblox language until you change it |
-| More > Sound, Go back, Credit | Sound when a build is finished, return to where you started, credit message in chat |
+| More > Sound, Go back, Chat | Sound when a build is finished, return to where you started, chat messages (see below) |
 | Right Shift | Hides or shows the menu |
 
 **Saves**: "Save everything I built" writes all your blocks on this server to a file. Click its name later to place it in front of you, or **Spot** to put it exactly where it stood. Your executor must be able to save files.
@@ -58,6 +58,8 @@ After every build a speed report is copied to your clipboard and printed in the 
 On phones and tablets the menu is smaller and scrolls. Import, Auto Build, Stop and the messages always stay in view. Drag the title to move it, press **-** to fold it away.
 
 While it's building, the script also keeps Roblox from kicking you for being idle.
+
+**Chat**: say `glitch` and your own name (`glitch me` works too) to stop and go back to where you started. The start of your username or display name is enough, from 3 letters. Only you can do that. When somebody uses an admin command on you, like `;clearinv yourname`, the script answers "Aye mate! Why you clearinv me!". It also knows glitch, kill, jail, freeze, fling, punish, explode and blind, and it notices when all your tools are suddenly gone. At most one answer every 10 seconds, and More > Chat switches it all off.
 
 ## Tests
 
