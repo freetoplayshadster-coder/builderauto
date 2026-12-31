@@ -760,6 +760,25 @@ test("percentage in the title", {}, function(W, ui)
     ok("and the name again", title.Text:find("MuZo$"), title.Text)
 end)
 
+test("frame", { files = {} }, function(W, ui)
+    local function at(x, y) local g = W.api.state().grid return g[y * g.n + x + 1] end
+    local function dark(c) return c and c.R < .15 and c.G < .15 end
+    W.import(6)
+    ok("no frame", not dark(at(0, 0)))
+    W.press(ui.more.frame)
+    ok("black frame", ui.more.frame.Text == "Frame: Black" and dark(at(0, 0)) and dark(at(15, 7)) and dark(at(7, 15)) and not dark(at(1, 1)))
+    W.import(2) -- twice as wide as high: the frame goes around the picture, not around the square
+    ok("around a wide picture", dark(at(0, 3)) and dark(at(15, 12)) and dark(at(7, 3)) and not at(7, 1) and not dark(at(7, 8)), tostring(at(7, 2)))
+    local s = W.press(ui.auto)
+    local wrong, extra = W.built()
+    ok("frame built", s:find("^Done") and wrong == 0 and extra == 0, `{s} {wrong} {extra}`)
+    W.import(1)
+    for _ = 1, 5 do W.press(ui.more.frame) end
+    ok("round and off again", ui.more.frame.Text == "Frame: None" and not dark(at(0, 0)))
+    W.press(ui.tabs.Text)
+    ok("only for pictures", not ui.more.frame.Parent.Visible)
+end)
+
 test("bold and outlined letters", { files = {} }, function(W, ui)
     W.press(ui.tabs.Text)
     ui.text.Text = "Hm\n1"

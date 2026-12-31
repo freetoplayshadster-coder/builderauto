@@ -70,7 +70,7 @@ do
         Arch = "Kemer", Stairs = "Merdiven", Spiral = "Sarmal", Tree = "Ağaç", Wall = "Duvar", Floor = "Zemin",
     }
     -- "Name: Value" buttons
-    local NAMES = { Direction = "Yön", Speed = "Hız", Detail = "Detay", BG = "Fon", Thick = "Kalınlık", Style = "Stil", Board = "Pano", Letters = "Harfler", Sound = "Ses", ["Go back"] = "Geri dön", Credit = "Sohbet" }
+    local NAMES = { Direction = "Yön", Speed = "Hız", Detail = "Detay", BG = "Fon", Thick = "Kalınlık", Style = "Stil", Board = "Pano", Letters = "Harfler", Frame = "Çerçeve", Sound = "Ses", ["Go back"] = "Geri dön", Credit = "Sohbet" }
     local VALUES = {
         Flat = "Yatay", Up = "Dik", Safe = "Güvenli", Normal = "Normal", Fast = "Hızlı", Old = "Eski", Full = "Tam", High = "Yüksek", Medium = "Orta", Low = "Düşük", Keep = "Kalsın", Remove = "Sil",
         Relief = "Kabartma", Bold = "Kalın", Outline = "Çerçeveli", Both = "İkisi", Vivid = "Canlı", Bright = "Parlak", Dark = "Koyu", Gray = "Gri", Sepia = "Sepya", Invert = "Negatif", None = "Yok", Black = "Siyah", White = "Beyaz", Blue = "Mavi", Red = "Kırmızı", Wood = "Ahşap",
@@ -344,6 +344,7 @@ tabRows.thick, thickB, styleB, boardB = buttons({ "Thick: 1", "Style: Normal", "
 more.test = btn("Find the fastest speed", Color3.fromRGB(60, 160, 100), body)
 more.row1, more.language, more.sound = buttons({ "Language: English", "Sound: On" }, 10)
 more.row2, more.back, more.credit = buttons({ "Go back: On", "Credit: On" }, 10)
+more.frameRow, more.frame = buttons({ "Frame: None" }, 10)
 local importB = btn("1. Import (preview)", Color3.fromRGB(60, 160, 100), body)
 r = row()
 tabRows.build = r
@@ -392,7 +393,7 @@ local function setTab(name)
     for o, visible in {
         [idBox] = id, [textBox] = text, [colorRow] = text or shapes, [colorRow2] = text or shapes, [shapeList] = shapes,
         [refreshB] = decals, [list] = decals, [saveBox] = saves, [saveB] = saves, [more.copy] = saves, [saveList] = saves, [wipeB] = saves, [more.test] = extra, [more.row1] = extra, [more.row2] = extra,
-        [tabRows.size] = id or text or shapes, [sizeBox] = id or shapes, [dirB] = id or text, [tabRows.look] = id or text, [detailB] = id, [bgB] = id, [more.letters] = text, [tabRows.thick] = id or text, [styleB] = id, [boardB] = text,
+        [tabRows.size] = id or text or shapes, [sizeBox] = id or shapes, [dirB] = id or text, [tabRows.look] = id or text, [detailB] = id, [bgB] = id, [more.letters] = text, [more.frameRow] = id, [tabRows.thick] = id or text, [styleB] = id, [boardB] = text,
         [importB] = id or text, [dirB.Parent] = not decals, [tabRows.build] = not decals, [tabRows.move] = not decals and not extra, [tabRows.nudge] = not decals and not extra, [tabRows.slide] = not decals and not extra,
     } do o.Visible = visible end
     for a, b in { [dirB] = speedB, [speedB] = dirB, [thickB] = false, [styleB] = false, [boardB] = false, [detailB] = false, [bgB] = false, [more.letters] = bgB } do -- alone in its row: use the whole row
@@ -3380,11 +3381,34 @@ end
 --IMPORT-START
 local show, guarded, import, importText, showSaves, showDecals, loaded
 do
+-- a colored edge around a picture, around what is there when it doesn't fill the square
+local function framed(g, color)
+    local n = g.n
+    local wide = math.max(1, n // 32)
+    local l, r, t, b = n, -1, n, -1
+    for i in g do
+        if type(i) == "number" then
+            local x, y = (i - 1) % n, (i - 1) // n
+            l, r, t, b = math.min(l, x), math.max(r, x), math.min(t, y), math.max(b, y)
+        end
+    end
+    if r < 0 then return g end
+    l, r, t, b = math.max(0, l - wide), math.min(n - 1, r + wide), math.max(0, t - wide), math.min(n - 1, b + wide)
+    local out = table.clone(g)
+    for y = t, b do
+        for x = l, r do
+            if math.min(x - l, r - x, y - t, b - y) < wide then out[y * n + x + 1] = color end
+        end
+    end
+    return out
+end
+
 -- (re)draws the preview of lastRaw at lastBase with the current Detail and BG
 function show()
     local g, note = applyLooks(lastRaw)
     if g.image then
         picture = g
+        if BOARDS[C.frame][2] then g = framed(g, BOARDS[C.frame][2]) end
         if thick == 0 then g = relief(g) end
     end
     local blocks = makeBlocks(g, curN, lastBase)
@@ -3667,7 +3691,7 @@ local turkish = false
 local function save()
     pcall(function()
         writefile(SETTINGS, S.HttpService:JSONEncode({ size = size, speed = speed, up = upright, detail = detail, bg = dropBG, style = style, thick = thick, board = board,
-            bold = C.bold, outline = C.outline, turkish = turkish, sound = C.sound, back = C.goBack, credit = C.announce }))
+            frame = C.frame, bold = C.bold, outline = C.outline, turkish = turkish, sound = C.sound, back = C.goBack, credit = C.announce }))
     end)
 end
 
@@ -3691,6 +3715,7 @@ local function setLetters(bold, outline)
     C.bold, C.outline = bold, outline
     put(more.letters, "Letters: " .. (bold and outline and "Both" or bold and "Bold" or outline and "Outline" or "Normal"))
 end
+local function setFrame(i) C.frame = i put(more.frame, "Frame: " .. BOARDS[i][1]) end
 local function setThick(n) thick = n put(thickB, n == 0 and "Thick: Relief" or "Thick: " .. n) end
 local function setBG(v) dropBG = v put(bgB, v and "BG: Remove" or "BG: Keep") end
 
@@ -3786,6 +3811,7 @@ end
 setStyle(STYLES[saved.style] and saved.style or 1)
 setBoard(BOARDS[saved.board] and saved.board or 1)
 setLetters(saved.bold == true, saved.outline == true)
+setFrame(BOARDS[saved.frame] and saved.frame or 1)
 setThick(type(saved.thick) == "number" and math.clamp(math.round(saved.thick), 0, 8) or 1)
 
 for n, b in sizes do
@@ -3811,6 +3837,12 @@ end
 detailB.Activated:Connect(function()
     if busy then return end
     setDetail(detail % #DETAIL + 1)
+    relook()
+end)
+more.frame.Activated:Connect(function()
+    if busy then return end
+    setFrame(C.frame % #BOARDS + 1)
+    save()
     relook()
 end)
 styleB.Activated:Connect(function()
