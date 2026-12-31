@@ -1139,12 +1139,13 @@ local function voxBlocks(vox, b)
         end
         return true, needed
     end
-    local ORDERS = { { 1, 2, 3 }, { 1, 3, 2 }, { 2, 1, 3 }, { 2, 3, 1 }, { 3, 1, 2 }, { 3, 2, 1 } } -- 1 = x, 2 = z, 3 = y
+    local ORDERS = { { 1, 2, 3 }, { 2, 3, 1 }, { 3, 1, 2 }, { 1, 3, 2 }, { 2, 1, 3 }, { 3, 2, 1 } } -- 1 = x, 2 = z, 3 = y
     local STEP = { 1, rowUp, layerUp }
     -- the block that covers the most cells per action, growing from this cell. Returns its size in x, z, y
-    local function grow(key, from, room)
+    local function grow(key, from, room, quick)
         local best, bw, bd, bh = -1, 1, 1, 1
-        for _, order in ORDERS do
+        for way, order in ORDERS do
+            if quick and way > 3 then break end -- big ones: half of the ways, the result is the same or very close
             local dims = { 1, 1, 1 }
             for _, axis in order do
                 local o1, o2 = axis % 3 + 1, (axis + 1) % 3 + 1
@@ -1176,7 +1177,7 @@ local function voxBlocks(vox, b)
         local from = (y * D + z) * W + x + 1
         local key = keys[from]
         if key and (scores[from] or math.huge) >= level then
-            local w, d, h, score = grow(key, from, { W - x, D - z, H - y })
+            local w, d, h, score = grow(key, from, { W - x, D - z, H - y }, level > 0 and (vox.n or 0) > 20000)
             scores[from] = score
             work += 1
             if work % 400 == 0 then task.wait() end
