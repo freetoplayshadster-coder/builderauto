@@ -61,7 +61,7 @@ do
     local WORDS = {
         ID = "ID", Text = "Yazı", Shapes = "Şekiller", Decals = "Decaller", Saves = "Kayıtlar", More = "Diğer",
         ["ID, link or build code"] = "ID, link veya yapı kodu", ["Your text (Enter = new line)"] = "Yazın (Enter = yeni satır)", ["Name for this save"] = "Kaydın adı",
-        ["My picture"] = "Resmim", ["Save everything I built"] = "Yaptığım her şeyi kaydet", ["Delete everything I built"] = "Yaptığım her şeyi sil", ["Refresh my decals"] = "Decallerimi yenile",
+        ["My picture"] = "Resmim", ["Save everything I built"] = "Yaptığım her şeyi kaydet", ["Delete everything I built"] = "Yaptığım her şeyi sil", ["Copy the build next to me"] = "Yanımdaki yapıyı kopyala", ["Refresh my decals"] = "Decallerimi yenile",
         ["1. Import (preview)"] = "1. İçe aktar (önizleme)", ["2. Auto Build"] = "2. İnşa et", Stop = "Durdur", Move = "Taşı", Clear = "Kaldır", Undo = "Geri al", Guard = "Koru",
         Rotate = "Çevir", Mirror = "Ayna", Up = "Yukarı", Down = "Aşağı", Left = "Sol", Right = "Sağ", Away = "Uzak", Near = "Yakın", Spot = "Yeri", Share = "Paylaş",
         ["Find the fastest speed"] = "En hızlı ayarı bul", ["Language: English"] = "Dil: Türkçe",
@@ -116,6 +116,7 @@ do
         { "^Removed (%d+) blocks%.", "%1 blok silindi." }, { "^Removed (%d+), (%d+) wouldn't go%.", "%1 silindi, %2 silinemedi." }, { "Press Undo to retry%.", "Tekrar denemek için Geri al'a bas." }, { "Try again%.", "Tekrar dene." },
         { "^You haven't built anything on this server yet%.", "Bu sunucuda henüz bir şey yapmadın." }, { "^Delete ALL your (%d+) blocks on this server, also ones you placed by hand%? Press again%.", "Bu sunucudaki %1 bloğunun HEPSİ silinsin mi, elle koydukların da? Tekrar bas." },
         -- saves
+        { "^There's no build within 30 studs of you%.", "30 stud yakınında bir yapı yok." },
         { "Your executor can't save files", "Executor'ın dosya kaydedemiyor" }, { "Your executor can't copy to the clipboard", "Executor'ın panoya kopyalayamıyor" },
         { "^Copied (.-) as a code of (%d+) letters%. A friend can paste it %(or a link to it%) in the ID box%.", "%1, %2 harflik bir kod olarak kopyalandı. Arkadaşın kodu (ya da linkini) ID kutusuna yapıştırabilir." },
         { "^Delete the save (\".-\")%? Press X again%.", "%1 kaydı silinsin mi? Tekrar X'e bas." }, { "^Save deleted%.", "Kayıt silindi." }, { "^Saved (\".-\"): (%d+) blocks%.", "%1 kaydedildi: %2 blok." }, { "(%d+) odd%-shaped ones were skipped%.", "%1 garip şekilli blok atlandı." },
@@ -314,6 +315,7 @@ local saveBox = round(new("TextBox", {
     ClearTextOnFocus = false, LayoutOrder = nxt(),
 }, body), 6)
 local saveB = btn("Save everything I built", Color3.fromRGB(60, 160, 100), body)
+more.copy = btn("Copy the build next to me", PANEL, body)
 local saveList = scroller(96)
 local wipeB = btn("Delete everything I built", BAD, body)
 new("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingLeft = UDim.new(0, 2), PaddingBottom = UDim.new(0, 4) }, saveList)
@@ -369,7 +371,11 @@ local function st(text, col)
 end
 local function progress(text, part) -- part: 0-1, how much is done
     st(text)
-    if part then fill.Size = UDim2.fromScale(math.clamp(part, 0, 1), 1) end
+    if part then
+        part = math.clamp(part, 0, 1)
+        fill.Size = UDim2.fromScale(part, 1)
+        title.Text = ("   Blue Print | %d%%"):format(part * 100 // 1) -- also there when the menu is small
+    end
 end
 local function clockText(s)
     s = math.ceil(s)
@@ -385,7 +391,7 @@ local function setTab(name)
     local extra = name == "More"
     for o, visible in {
         [idBox] = id, [textBox] = text, [colorRow] = text or shapes, [colorRow2] = text or shapes, [shapeList] = shapes,
-        [refreshB] = decals, [list] = decals, [saveBox] = saves, [saveB] = saves, [saveList] = saves, [wipeB] = saves, [more.test] = extra, [more.row1] = extra, [more.row2] = extra,
+        [refreshB] = decals, [list] = decals, [saveBox] = saves, [saveB] = saves, [more.copy] = saves, [saveList] = saves, [wipeB] = saves, [more.test] = extra, [more.row1] = extra, [more.row2] = extra,
         [tabRows.size] = id or text or shapes, [sizeBox] = id or shapes, [dirB] = id or text, [tabRows.look] = id or text, [detailB] = id, [bgB] = id, [more.letters] = text, [tabRows.thick] = id or text, [styleB] = id, [boardB] = text,
         [importB] = id or text, [dirB.Parent] = not decals, [tabRows.build] = not decals, [tabRows.move] = not decals and not extra, [tabRows.nudge] = not decals and not extra, [tabRows.slide] = not decals and not extra,
     } do o.Visible = visible end
@@ -1744,7 +1750,7 @@ end
 
 ---------------------------------------------------------------- saved builds
 --SAVED-START
-local savedBlocks, myBricks, readBuild, keepPlan, LAST, toCode, fromCode
+local savedBlocks, myBricks, nearBricks, readBuild, keepPlan, LAST, toCode, fromCode
 do
 -- g.list = { x, y, z, w, h, d, color, ... }: lowest corner and size of every block, from the build's lowest corner
 function savedBlocks(g, b)
@@ -1785,10 +1791,56 @@ function myBricks()
     return out
 end
 
--- everything you built on this server, packed. Second result: how many blocks don't fit the grid
-function readBuild()
+-- the build closest to you, no matter whose: starts at the nearest block and goes on to everything that touches it
+function nearBricks()
+    local cf, bricks = myCFrame(), workspace:FindFirstChild("Bricks")
+    if not cf or not bricks then return {} end
+    local cells, first, best = {}, nil, 30 -- cells: space cut in cubes of 8 studs -> the blocks in it
+    local function cellsOf(o, f)
+        local lo, hi = o.Position - o.Size / 2 - Vector3.new(0.6, 0.6, 0.6), o.Position + o.Size / 2 + Vector3.new(0.6, 0.6, 0.6)
+        for x = lo.X // 8, hi.X // 8 do for y = lo.Y // 8, hi.Y // 8 do for z = lo.Z // 8, hi.Z // 8 do f(x .. "," .. y .. "," .. z) end end end
+    end
+    for i, o in bricks:GetDescendants() do
+        if o:IsA("BasePart") and math.max(o.Size.X, o.Size.Y, o.Size.Z) <= 256 then
+            local d, half = cf.Position - o.Position, o.Size / 2
+            local off = Vector3.new(math.max(0, math.abs(d.X) - half.X), math.max(0, math.abs(d.Y) - half.Y), math.max(0, math.abs(d.Z) - half.Z)).Magnitude
+            if off < best then first, best = o, off end
+            cellsOf(o, function(k)
+                cells[k] = cells[k] or {}
+                table.insert(cells[k], o)
+            end)
+            if i % 2000 == 0 then task.wait() end
+        end
+    end
+    local out, seen, at = { first }, first and { [first] = true } or {}, 0
+    while at < #out and #out < 20000 do
+        at += 1
+        local o = out[at]
+        cellsOf(o, function(k)
+            local rest = cells[k]
+            if not rest then return end
+            for i = #rest, 1, -1 do
+                local n = rest[i]
+                local d, reach = n.Position - o.Position, (n.Size + o.Size) / 2
+                if not seen[n] and math.abs(d.X) < reach.X + 0.6 and math.abs(d.Y) < reach.Y + 0.6 and math.abs(d.Z) < reach.Z + 0.6 then
+                    seen[n] = true
+                    table.insert(out, n)
+                end
+                if seen[n] then -- done with it in this cube
+                    rest[i] = rest[#rest]
+                    rest[#rest] = nil
+                end
+            end
+        end)
+        if at % 500 == 0 then task.wait() end
+    end
+    return out
+end
+
+-- these blocks (normally everything you built on this server), packed. Second result: how many blocks don't fit the grid
+function readBuild(from)
     local found, skipped = {}, 0
-    for _, o in myBricks() do
+    for _, o in from or myBricks() do
         local s, r = o.Size, o.Orientation
         local w, h, d = math.round(s.X), math.round(s.Y), math.round(s.Z)
         local straight = not r or math.abs(r.X) + math.abs(r.Y) + math.abs(r.Z) < 0.1
@@ -3054,6 +3106,7 @@ function job(fn)
         if not ok then st("Error: " .. tostring(err), BAD) end
         if idle then idle:Disconnect() end
         bar.Visible = false
+        title.Text = "   Blue Print | MuZo"
         busy = false
     end)
 end
@@ -3421,10 +3474,10 @@ function showSaves()
     end
 end
 
-saveB.Activated:Connect(function()
+local function keep(from, none)
     guarded(function()
-        local g, skipped = readBuild()
-        if not g then return st("You haven't built anything on this server yet.", WARN) end
+        local g, skipped = readBuild(from and from())
+        if not g then return st(none, WARN) end
         local t = loadSaves()
         local name = saveBox.Text:match("^%s*(.-)%s*$")
         if name == "" then name = "Build " .. #t + 1 end
@@ -3439,7 +3492,9 @@ saveB.Activated:Connect(function()
         saveBox.Text = ""
         st(("Saved \"%s\": %d blocks.%s"):format(name, #g.list // 7, skipped > 0 and (" %d odd-shaped ones were skipped."):format(skipped) or ""), skipped > 0 and WARN or GOOD)
     end)
-end)
+end
+saveB.Activated:Connect(function() keep(nil, "You haven't built anything on this server yet.") end)
+more.copy.Activated:Connect(function() keep(nearBricks, "There's no build within 30 studs of you.") end)
 
 local loading = false
 loaded = false

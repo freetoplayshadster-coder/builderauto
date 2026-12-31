@@ -11,7 +11,7 @@ You need the Build, Shape and Paint tools. Delete is needed for Undo and for fix
 1. Pick what to build:
    - **ID**: a decal, image, mesh or model ID, a link to a picture on the web, or a build code from a friend
    - **Text**: write words, pick a color
-   - **Shapes**: ball, heart, stairs and more in the size and color you choose, plus ready-made builds: house, castle, snowman, mushroom, rocket, gift, smiley, sword, and a maze that's new every time
+   - **Shapes**: ball, heart, stairs and more in the size and color you choose, plus ready-made builds: house, castle, snowman, mushroom, rocket, gift, smiley, sword, car, boat, cake, lighthouse, bridge, cat, and a maze that's new every time
    - **Decals**: click one of your own decals
    - **Saves**: things you built before
 2. A preview appears with the number of blocks and a time estimate. Move it with the buttons under Auto Build.
@@ -32,6 +32,7 @@ You need the Build, Shape and Paint tools. Delete is needed for Undo and for fix
 | Colors | For text and shapes: click one, type a code like `#ff8800`, or **My picture** to put the last imported picture on it |
 | Mirror | Flips the preview left to right |
 | x1 | Repeats the build 2, 3, 5 or 10 times in a row |
+| Saves > Copy the build next to me | Saves the closest build on the server, yours or a friend's: everything that touches the block nearest to you |
 | Guard | After building, keeps watching and puts back blocks that get deleted or changed, until you press Stop |
 | Undo | Deletes your last build. Only touches blocks this script placed |
 | More > Find the fastest speed | Builds the same small thing at every speed, deletes it again and keeps the fastest. Stand on an empty flat spot |

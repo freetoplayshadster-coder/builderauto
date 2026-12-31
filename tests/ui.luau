@@ -734,6 +734,32 @@ test("language is remembered", { locale = "tr-tr", files = files }, function(W, 
     ok("stays English", ui.auto.Text == "2. Auto Build")
 end)
 
+test("copy the build next to me", { files = {} }, function(W, ui)
+    W.press(ui.tabs.Saves)
+    ok("nothing near", W.press(ui.more.copy):find("no build within 30"), W.api.state().status)
+    -- a table of a friend, a tower that only touches it with a corner, and something else further away
+    for x = 0, 3 do W.brick(V3.new(x * 4 + 2, 3.5, -10), V3.new(4, 1, 4), C3.fromRGB(200, 100, 50)) end
+    W.brick(V3.new(.5, 1.5, -11.5), V3.new(1, 3, 1), C3.fromRGB(90, 60, 30))
+    W.brick(V3.new(16.5, 5.5, -7.5), V3.new(1, 3, 1), C3.fromRGB(0, 0, 255))
+    W.brick(V3.new(30, .5, -10), V3.new(4, 1, 4), C3.fromRGB(255, 0, 0))
+    ui.saveBox.Text = "Table"
+    local s = W.press(ui.more.copy)
+    ok("copied what touches", s == 'Saved "Table": 6 blocks.', s)
+    W.hrp.CFrame = CF.new(200, 3, 0) W.wait(.2)
+    W.press(saved(ui, "Table"))
+    local before = count(W)
+    s = W.press(ui.auto)
+    ok("built it again", s:find("^Done") and count(W) == before + 4 * 16 + 3 + 3, `{s} {count(W) - before}`)
+end)
+test("percentage in the title", {}, function(W, ui)
+    local title = ui.close.Parent
+    W.import(1)
+    W.fire(ui.auto) W.wait(3)
+    ok("shows it", title.Text:find("Blue Print | %d+%%$"), title.Text)
+    while W.api.state().busy do W.wait(.1) end
+    ok("and the name again", title.Text:find("MuZo$"), title.Text)
+end)
+
 test("bold and outlined letters", { files = {} }, function(W, ui)
     W.press(ui.tabs.Text)
     ui.text.Text = "Hm\n1"
