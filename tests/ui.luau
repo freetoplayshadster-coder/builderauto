@@ -83,7 +83,7 @@ test("image build and undo", { files = files }, function(W, ui)
     ok("built", W.api.state().status:find("^Done"), W.api.state().status)
     print(W.api.state().status)
     print(W.files.clip)
-    ok("report", W.files.clip and W.files.clip:find("483 blocks in"), W.files.clip)
+    ok("report", W.files.clip and W.files.clip:find("487 blocks in"), W.files.clip)
     ok("bar hides", not ui.bar.Visible)
     W.wait(.1) -- the simulated character moves on the next frame
     ok("went home", (W.hrp.Position - V3.new(0, 3, 0)).Magnitude < 1, W.hrp.Position)

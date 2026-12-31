@@ -57,7 +57,7 @@ end
 -- every text is written in English in the code and goes through put(), which shows it in the chosen language
 local put, setLanguage
 do
-    local turkish, shown = false, setmetatable({}, { __mode = "k" }) -- shown: object -> { property, English text }
+    local turkish, shown = false, {} -- shown: object -> { property, English text } (not a weak table: Roblox can drop objects from those)
     local WORDS = {
         ID = "ID", Text = "Yazı", Shapes = "Şekiller", Decals = "Decaller", Saves = "Kayıtlar", More = "Diğer",
         ["ID, link or build code"] = "ID, link veya yapı kodu", ["Your text (Enter = new line)"] = "Yazın (Enter = yeni satır)", ["Name for this save"] = "Kaydın adı",
@@ -144,9 +144,10 @@ do
         return (text:gsub("^(%a+) hazır: ", function(w) return (WORDS[w] or w) .. " hazır: " end))
     end
 
-    function put(o, text, property)
+    -- once: the object is made again before the language can change, so it doesn't have to be remembered
+    function put(o, text, property, once)
         property = property or "Text"
-        shown[o] = { property, text }
+        if not once then shown[o] = { property, text } end
         o[property] = turkish and translate(text) or text
         return o
     end
@@ -890,10 +891,14 @@ local function simplify(cols, W, H, D, count, smooth)
     end
 
     local label = {}
-    for _, i in cells do label[i] = nearest(R[i], G[i], B[i]) end
+    for n, i in cells do
+        label[i] = nearest(R[i], G[i], B[i])
+        if n % 4000 == 0 then task.wait() end
+    end
     local near = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } }
     for _ = 1, 4 do
-        for _, i in cells do
+        for n, i in cells do
+            if n % 4000 == 0 then task.wait() end
             local x, y, z = (i - 1) % W, (i - 1) // (W * D), (i - 1) // W % D
             local votes, own = {}, label[i]
             votes[own] = 0
@@ -941,37 +946,60 @@ local function toBlocks(g, n, b)
     local function snap(v) return math.round(v * 2) / 2 end -- blocks sit on whole or half studs
     local out, half = {}, (n - 1) / 2
     local turned = math.abs(b.LookVector.X) > 0.5
-    for r = 0, n - 1 do
-        for c = 0, n - 1 do
-            local key = keys[r * n + c + 1]
-            if key then
-                local w, d = 1, 1
-                if C.merge then
-                    while w < C.maxSide and c + w < n and keys[r * n + c + w + 1] == key do w += 1 end
-                    while d < C.maxSide and r + d < n do
-                        local same = true
-                        for x = c, c + w - 1 do
-                            if keys[(r + d) * n + x + 1] ~= key then same = false break end
+    local function add(r, c, w, d)
+        local sz, at
+        if upright then
+            sz = Vector3.new(turned and 1 or w, d, turned and w or 1)
+            at = CFrame.new(c + (w - 1) / 2 - half, n - r - d / 2, -0.5)
+        else
+            sz = Vector3.new(turned and d or w, 1, turned and w or d)
+            at = CFrame.new(c + (w - 1) / 2 - half, 0.5, r + (d - 1) / 2 - half)
+        end
+        local p = (b * at).Position
+        local center = Vector3.new(snap(p.X), snap(p.Y), snap(p.Z))
+        table.insert(out, { size = sz, center = center, corner = center - sz / 2 + Vector3.new(0.5, 0.5, 0.5), color = colors[keys[r * n + c + 1]] })
+    end
+
+    -- A block of w x d takes w + d actions, so the sizes that cover the most studs per action are cut out first
+    local side, sizes = C.merge and C.maxSide or 1, {}
+    for w = 1, side do
+        for d = 1, side do table.insert(sizes, { w, d, w * d / (w + d) }) end
+    end
+    table.sort(sizes, function(a, c)
+        if a[3] ~= c[3] then return a[3] > c[3] end
+        return a[1] > c[1]
+    end)
+    local run = {} -- how many cells of the same color follow to the right, this one included
+    local function count(r, from, changed)
+        for c = from, 0, -1 do
+            local i = r * n + c + 1
+            if c < changed and not keys[i] then break end -- nothing changes further left
+            run[i] = not keys[i] and 0 or c + 1 < n and keys[i + 1] == keys[i] and run[i + 1] + 1 or 1
+        end
+    end
+    for r = 0, n - 1 do count(r, n - 1, 0) end
+    local work = 0
+    for _, q in sizes do
+        local w, d = q[1], q[2]
+        for r = 0, n - d do
+            for c = 0, n - w do
+                local i = r * n + c + 1
+                if run[i] >= w then
+                    local key, fits = keys[i], true
+                    for e = 1, d - 1 do
+                        if run[i + e * n] < w or keys[i + e * n] ~= key then fits = false break end
+                    end
+                    if fits then
+                        add(r, c, w, d)
+                        for e = r, r + d - 1 do
+                            for x = c, c + w - 1 do keys[e * n + x + 1] = nil end
+                            count(e, c + w - 1, c)
                         end
-                        if not same then break end
-                        d += 1
                     end
                 end
-                for y = r, r + d - 1 do
-                    for x = c, c + w - 1 do keys[y * n + x + 1] = nil end
-                end
-                local sz, at
-                if upright then
-                    sz = Vector3.new(turned and 1 or w, d, turned and w or 1)
-                    at = CFrame.new(c + (w - 1) / 2 - half, n - r - d / 2, -0.5)
-                else
-                    sz = Vector3.new(turned and d or w, 1, turned and w or d)
-                    at = CFrame.new(c + (w - 1) / 2 - half, 0.5, r + (d - 1) / 2 - half)
-                end
-                local p = (b * at).Position
-                local center = Vector3.new(snap(p.X), snap(p.Y), snap(p.Z))
-                table.insert(out, { size = sz, center = center, corner = center - sz / 2 + Vector3.new(0.5, 0.5, 0.5), color = colors[key] })
             end
+            work += n
+            if work > 60000 then work = 0 task.wait() end
         end
     end
     return out
@@ -2509,7 +2537,7 @@ function runBuild(blocks, onStatus, mine)
         local function ignored(block, z, kind)
             if z.size > zone then return true end -- the zones just got smaller, it's done again from closer by
             local far = distance(block, z)
-            if z.size <= C.minZone or far <= math.max(C.minZone * 0.6, reached + 0.1) then
+            if z.size <= C.minZone or far <= math.max(C.minZone * 0.6, reached - 0.6) then -- 0.6: a block's middle moves half a stud per resize
                 nearBad[kind] += 1
                 return false
             end
@@ -2971,7 +2999,8 @@ function runBuild(blocks, onStatus, mine)
             end
 
             while #todo > 0 and not stop and not fatal do
-                local list = zonesOf(todo, zone)
+                -- what failed is tried again from right above it: the middle of a long block can be out of reach even in a small zone
+                local list = zonesOf(todo, pass > 1 and (zone <= C.minZone or pass > 2) and 4 or zone)
                 todo, shrink = {}, false
                 for _, z in list do
                     if stop or fatal then break end
@@ -3586,8 +3615,8 @@ function showSaves()
                 end)
             end
             add(("%s (%d)"):format(s.name, #s.list // 7), BG, 2, 68).Activated:Connect(function() open(false) end)
-            put(add("Spot", BG, 73, 32), "Spot").Activated:Connect(function() open(true) end)
-            put(add("Share", BG, 108, 37), "Share").Activated:Connect(function()
+            put(add("Spot", BG, 73, 32), "Spot", nil, true).Activated:Connect(function() open(true) end)
+            put(add("Share", BG, 108, 37), "Share", nil, true).Activated:Connect(function()
                 guarded(function()
                     local code = toCode(s)
                     if not pcall(function() setclipboard(code) end) then error("Your executor can't copy to the clipboard", 0) end
