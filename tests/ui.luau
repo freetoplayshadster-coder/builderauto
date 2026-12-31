@@ -905,6 +905,23 @@ test("bold and outlined letters", { files = {} }, function(W, ui)
     ok("gone on the ID tab", not ui.more.letters.Visible and ui.detail.Visible and ui.bg.Visible and ui.detail.Size.X.Scale == .5)
 end)
 
+for screen, most in { [330] = .66, [390] = .66, [800] = .66 } do
+    test(`phone or tablet {screen}`, { screen = screen, mobile = true }, function(W, ui)
+        for name, t in ui.tabs do
+            W.press(t)
+            local tall = ui.main.Size.Y.Offset * ui.scale.Scale
+            ok("small: " .. name, tall <= math.max(screen * most, 151) and ui.main.Position.Y.Offset + tall <= screen, tall)
+            local room = ui.main.Size.Y.Offset + ui.body.Size.Y.Offset
+            ok("room to scroll: " .. name, room >= 60 and ui.body.CanvasSize.Y.Offset > 0, room)
+        end
+        ok("always in view", ui.import.Parent == ui.foot and ui.status.Parent == ui.foot and ui.auto.Parent.Parent == ui.foot and ui.stop.Parent.Parent == ui.foot and ui.bar.Parent == ui.foot)
+        W.press(ui.tabs.ID)
+        W.import(3)
+        ok("builds", W.press(ui.auto):find("^Done"))
+    end)
+end
+test("laptop with a touch screen", { touchPC = true }, function(W, ui) ok("normal menu", ui.scale.Scale == 1 and ui.body == ui.foot) end)
+
 test("small screen, arrows, hide key", { screen = 330 }, function(W, ui)
     ok("shrinks", ui.scale.Scale < .85 and ui.main.Size.Y.Offset * ui.scale.Scale <= 330, `{ui.scale.Scale} {ui.main.Size}`)
     for name, t in ui.tabs do

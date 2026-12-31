@@ -240,7 +240,7 @@ local function world(file, opt)
     local services = {
         RunService = { Stepped = sig(stepped), Heartbeat = sig(heartbeat) },
         Players = { LocalPlayer = me },
-        UserInputService = { InputChanged = sig({}), InputBegan = sig(keys) },
+        UserInputService = { TouchEnabled = opt.mobile or opt.touchPC or false, KeyboardEnabled = not opt.mobile, InputChanged = sig({}), InputBegan = sig(keys) },
         TextChatService = { ChatVersion = "legacy" },
         LocalizationService = { RobloxLocaleId = opt.locale or "en-us", SystemLocaleId = "en-us" },
         HttpService = { JSONEncode = function(_, t) return json.encode("json", t) end, JSONDecode = function(_, t) return json.decode("json", t) end, UrlEncode = function(_, t) return t end },
@@ -272,7 +272,7 @@ return { C = C, toBlocks = toBlocks, makeBlocks = makeBlocks, voxBlocks = voxBlo
     report = function() return report end, guardOn = function() return guard end, learned = learned, run = runBuild, remove = runRemove, stop = function(v) stop = v end, up = function(v) upright = v end,
     state = function() return { busy = busy, status = statusL.Text, grid = lastGrid, base = lastBase, model = model, size = size, n = curN, raw = lastRaw } end,
     ui = { id = idBox, text = textBox, sizes = sizes, sizeBox = sizeBox, import = importB, auto = autoB, stop = stopB, undo = undoB, move = moveB, clear = clearB,
-        rotate = rotateB, up = upB, down = downB, dir = dirB, speed = speedB, detail = detailB, bg = bgB, tabs = tabs, list = list, saveBox = saveBox, save = saveB, more = more, status = statusL, mirror = mirrorB, copies = copiesB, guard = guardB, hex = hexBox, picture = pictureB, wipe = wipeB, board = boardB, saves = saveList, shapes = shapeList, thick = thickB, style = styleB, left = leftB, right = rightB, far = farB, near = nearB, main = main, scale = scale, gui = gui, close = closeB, bar = bar, fill = fill, swatches = colorRow } }]]
+        rotate = rotateB, up = upB, down = downB, dir = dirB, speed = speedB, detail = detailB, bg = bgB, tabs = tabs, list = list, saveBox = saveBox, save = saveB, more = more, status = statusL, mirror = mirrorB, copies = copiesB, guard = guardB, hex = hexBox, picture = pictureB, wipe = wipeB, board = boardB, saves = saveList, shapes = shapeList, thick = thickB, style = styleB, left = leftB, right = rightB, far = farB, near = nearB, main = main, body = body, foot = foot, scale = scale, gui = gui, close = closeB, bar = bar, fill = fill, swatches = colorRow } }]]
     local W = { stats = stats, all = all, me = me, hum = hum, hrp = hrp, respawn = spawnChar, at = at, files = files, ws = ws, gui = gui, wait = T.wait, now = function() return now end }
     local chunk = luau.load(luau.compile(src, { optimizationLevel = 1, debugLevel = 2 }), { environment = env, injectGlobals = true, debugName = "script" })
     T.spawn(function() W.api = chunk() end)

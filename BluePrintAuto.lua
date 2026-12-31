@@ -162,6 +162,13 @@ do
 end
 
 ---------------------------------------------------------------- GUI
+-- phones and tablets get a smaller menu that scrolls, with slightly taller buttons so they are still easy to tap
+do
+    local input = S.UserInputService
+    local ok, platform = pcall(function() return input:GetPlatform().Name end)
+    C.mobile = ok and (platform == "Android" or platform == "IOS") or input.TouchEnabled and not input.KeyboardEnabled or false
+    if C.mobile then ROW = 26 end
+end
 local function new(class, props, parent)
     local i = Instance.new(class)
     for k, v in props do i[k] = v end
@@ -188,28 +195,47 @@ local closeB = round(new("TextButton", { Size = UDim2.fromOffset(20, 20), Positi
 
 local miniB = round(new("TextButton", { Size = UDim2.fromOffset(20, 20), Position = UDim2.new(1, -46, 0, 3), BackgroundColor3 = BG, BorderSizePixel = 0, Text = "-", TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 13 }, title), 5)
 
-local body = new("Frame", { Size = UDim2.new(1, -16, 1, -34), Position = UDim2.fromOffset(8, 30), BackgroundTransparency = 1 }, main)
-local bodyList = new("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, body)
+local body = new(C.mobile and "ScrollingFrame" or "Frame", { Size = UDim2.new(1, -16, 1, -34), Position = UDim2.fromOffset(8, 30), BackgroundTransparency = 1 }, main)
+local foot = body -- holds Import, Auto Build, Stop and the messages. On phones it stays in place below the part that scrolls
+if C.mobile then
+    body.BorderSizePixel, body.ScrollBarThickness, body.ScrollingDirection = 0, 3, Enum.ScrollingDirection.Y
+    body.VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar
+    foot = new("Frame", { BackgroundTransparency = 1 }, main)
+    new("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, foot)
+    for i, b in { closeB, miniB } do b.Size, b.Position = UDim2.fromOffset(26, 24), UDim2.new(1, -28 * i, 0, 1) end
+end
 local small, scale = false, new("UIScale", {}, main)
--- the menu is as tall as its content, shrinks when the screen is too small for that (phones) and stays on the screen
-local function fit()
-    local tall = 34
-    for _, o in body:GetChildren() do
+-- the menu is as tall as its content, shrinks when the screen is too small for that and stays on the screen
+local function heightOf(frame)
+    local tall = 0
+    for _, o in frame:GetChildren() do
         if o:IsA("GuiObject") and o.Visible then tall += o.Size.Y.Offset + 4 end
     end
+    return tall
+end
+local function fit()
+    local content = heightOf(body)
+    local tall, screen = 34 + content, gui.AbsoluteSize.Y
+    if C.mobile then
+        local low = heightOf(foot)
+        scale.Scale = screen >= 600 and 0.9 or 0.75 -- tablet, phone
+        tall = math.min(tall + low, math.max(200, math.floor(screen * 0.65 / scale.Scale))) -- at most two thirds of the screen
+        body.Size = UDim2.new(1, -13, 1, -34 - low)
+        body.CanvasSize = UDim2.fromOffset(0, content)
+        foot.Size, foot.Position = UDim2.new(1, -16, 0, low), UDim2.new(0, 8, 1, -low)
+    end
     main.Size = UDim2.fromOffset(WIDTH, small and 26 or tall)
-    local screen = gui.AbsoluteSize.Y
     if screen < 100 then return end -- not known yet
-    if not small then scale.Scale = math.clamp((screen - 12) / tall, 0.5, 1) end
+    if not small and not C.mobile then scale.Scale = math.clamp((screen - 12) / tall, 0.5, 1) end
     local at, height = main.Position, (small and 26 or tall) * scale.Scale
     if at.Y.Offset + height > screen - 4 then main.Position = UDim2.new(at.X.Scale, at.X.Offset, 0, math.max(4, screen - 4 - height)) end
 end
 miniB.Activated:Connect(function()
     small = not small
-    body.Visible, miniB.Text = not small, small and "+" or "-"
+    body.Visible, foot.Visible, miniB.Text = not small, not small, small and "+" or "-"
     fit()
 end)
-bodyList:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(fit)
+new("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, body):GetPropertyChangedSignal("AbsoluteContentSize"):Connect(fit)
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 
 local order = 0
@@ -360,13 +386,18 @@ local rotateB, mirrorB, upB, downB
 tabRows.nudge, rotateB, mirrorB, upB, downB = buttons({ "Rotate", "Mirror", "Up", "Down" }, 10)
 local leftB, rightB, farB, nearB, copiesB
 tabRows.slide, leftB, rightB, farB, nearB, copiesB = buttons({ "Left", "Right", "Away", "Near", "x1" }, 10)
-local bar = round(new("Frame", { Size = UDim2.new(1, 0, 0, 6), BackgroundColor3 = PANEL, BorderSizePixel = 0, Visible = false, LayoutOrder = nxt() }, body), 3)
+local bar = round(new("Frame", { Size = UDim2.new(1, 0, 0, 6), BackgroundColor3 = PANEL, BorderSizePixel = 0, Visible = false, LayoutOrder = nxt() }, foot), 3)
 local fill = round(new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = GOOD, BorderSizePixel = 0 }, bar), 3)
 local statusL = new("TextLabel", {
     Size = UDim2.new(1, 0, 0, 56), BackgroundTransparency = 1, Text = "Ready. Import first, then Auto Build.", TextColor3 = TEXT,
     Font = Enum.Font.Gotham, TextSize = 11, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left,
     TextYAlignment = Enum.TextYAlignment.Top, LayoutOrder = nxt(),
-}, body)
+}, foot)
+if C.mobile then -- long messages get smaller letters instead of more lines
+    importB.Parent, tabRows.build.Parent = foot, foot
+    statusL.Size, statusL.TextScaled = UDim2.new(1, 0, 0, 42), true
+    new("UITextSizeConstraint", { MaxTextSize = 11, MinTextSize = 7 }, statusL)
+end
 
 put(statusL, statusL.Text)
 for _, o in { idBox, textBox, saveBox } do put(o, o.PlaceholderText, "PlaceholderText") end

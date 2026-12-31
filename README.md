@@ -55,6 +55,8 @@ The first build on a game can take a few extra seconds, because the script measu
 
 After every build a speed report is copied to your clipboard and printed in the F9 console. If a build is slow, that report shows why.
 
+On phones and tablets the menu is smaller and scrolls. Import, Auto Build, Stop and the messages always stay in view. Drag the title to move it, press **-** to fold it away.
+
 While it's building, the script also keeps Roblox from kicking you for being idle.
 
 ## Tests
