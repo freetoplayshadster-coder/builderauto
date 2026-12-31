@@ -36,6 +36,21 @@ for _, c in cases do
     print(line)
 end
 -- what it learns about a server must never make the next builds slower
+print("3D shapes when the server only lets you build close by")
+for _, reach in { 9, 12 } do
+    local line = ("reach %-16d"):format(reach)
+    for _, name in { "Heart", "Castle", "Tree" } do
+        local W = M.world("BluePrintAuto.lua", { ping = .06, reach = reach })
+        local blocks, failed, shape
+        for _, s in W.api.SHAPES do if s[1] == name then shape = s end end
+        W.go(function() blocks = W.api.voxBlocks(W.api.shapeGrid(shape, 24, M.C3.fromRGB(110, 160, 90)), M.CF.new(100, 0, 40)) end)
+        local t = W.go(function() _, failed = W.api.run(blocks, function() end) end)
+        local fail = failed > 0 or t > 40
+        if fail then bad += 1 end
+        line ..= ("  %s %5.1fs%s"):format(name, t, fail and " FAIL" or "")
+    end
+    print(line)
+end
 print("five builds in a row")
 for _, c in { { "ping 100", { ping = .1 } }, { "80 actions/s", { ping = .02, limit = 80 } }, { "12% lost", { ping = .05, loss = .12 } }, { "tool cooldown .05", { ping = .05, toolcd = .05 } }, { "reach 10 + cooldown", { ping = .05, reach = 10, cooldown = .05 } } } do
     local W = M.world("BluePrintAuto.lua", c[2])

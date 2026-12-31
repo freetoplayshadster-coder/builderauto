@@ -22,7 +22,7 @@ local C = {
     delay = 0,       -- pause after each block
     retries = 5,     -- extra passes over failed blocks
     zone = 16,       -- you hover over one zone of this many studs at a time
-    minZone = 8,     -- zone height, and the zone size it falls back to if the server says blocks are too far
+    minZone = 8,     -- zone height, and the zone size at the Safe and Old speeds
     hover = 6,       -- height above the zone
     giveUp = 30,     -- stop after this many failures in a row
     goBack = true,   -- return to where you started when the build is finished
@@ -2354,7 +2354,7 @@ report = "" -- how the last build went, for finding out why it was slow
 -- gap = between two resizes of the same block, tests = how often each tool was tested
 -- single = resizes only work one by one, rate = actions per second of all tools together (nil = no limit found),
 -- near = things close by that got lost since the script started, base = the limits as they were measured, floor = going faster than this was tried and didn't work
-learned = { zone = nil, rate = nil, near = { build = 0, shape = 0, block = 0 }, build = 0, shape = 0, brush = 0, gap = 0, single = false, base = { build = 0, shape = 0, brush = 0 }, floor = { build = 0, shape = 0, brush = 0 },
+learned = { reach = nil, rate = nil, near = { build = 0, shape = 0, block = 0 }, build = 0, shape = 0, brush = 0, gap = 0, single = false, base = { build = 0, shape = 0, brush = 0 }, floor = { build = 0, shape = 0, brush = 0 },
     tests = { build = 0, shape = 0, brush = 0 } }
 
 -- kept in a file per game for a day, so the first build of a new session doesn't have to find it all out again
@@ -2379,7 +2379,7 @@ pcall(function()
     local v = learnedFile()[tostring(game.PlaceId)]
     if type(v) ~= "table" or os.time() - v.time > 86400 then return end
     local function num(n, low, high) return type(n) == "number" and n >= low and n <= high and n or nil end
-    learned.zone, learned.single, learned.rate = num(v.zone, 4, 64), v.single == true, num(v.rate, 5, 1000)
+    learned.reach, learned.single, learned.rate = num(v.reach, 6, 40), v.single == true, num(v.rate, 5, 1000)
     learned.gap = num(v.gap, 0, 1) or 0
     for _, name in { "build", "shape", "brush" } do
         learned[name] = num(v[name], 0, 1) or 0
@@ -2435,15 +2435,23 @@ local function newPacer(all, name)
 end
 
 -- one zone at a time, bottom first, snaking back and forth: every block being worked on is in reach
-local function zonesOf(todo, zone)
-    local zones, list, from = {}, {}, Vector3.new(math.huge, math.huge, math.huge)
+-- reach: how far away the server lets you build, when that's known to be limited. Then zones are lower and you hover closer
+local function zonesOf(todo, zone, reach)
+    local zones, list, from, top = {}, {}, Vector3.new(math.huge, math.huge, math.huge), -math.huge
     for _, k in todo do -- counted from the corner of the build, so it takes as few zones as possible
         local p = k.corner
         from = Vector3.new(math.min(from.X, p.X), math.min(from.Y, p.Y), math.min(from.Z, p.Z))
+        top = math.max(top, p.Y)
+    end
+    local tall, above = C.minZone, C.hover
+    if reach then
+        tall, above = math.min(math.clamp(math.floor(reach * 0.4), 2, 8), top - from.Y + 1), 4
+        local side = math.sqrt(math.max(0, reach * reach - (tall - 1 + above) ^ 2) / 2) * 2 -- the most that fits below you
+        zone = math.clamp(math.floor((side - 2.5) / 2) * 2, 4, zone) -- 2.5: the middle of a long block sticks out
     end
     for _, k in todo do
         local p = k.corner
-        local zx, zy, zz = (p.X - from.X) // zone, (p.Y - from.Y) // C.minZone, (p.Z - from.Z) // zone
+        local zx, zy, zz = (p.X - from.X) // zone, (p.Y - from.Y) // tall, (p.Z - from.Z) // zone
         local id = zx .. "," .. zy .. "," .. zz
         local z = zones[id]
         if not z then
@@ -2464,8 +2472,8 @@ local function zonesOf(todo, zone)
         return m.z < n.z
     end)
     for _, z in list do
-        z.size = zone
-        z.hover = Vector3.new((z.lo.X + z.far.X) / 2, z.hi.Y + C.hover, (z.lo.Z + z.far.Z) / 2)
+        z.reach = reach
+        z.hover = Vector3.new((z.lo.X + z.far.X) / 2, z.hi.Y + above, (z.lo.Z + z.far.Z) / 2)
     end
     return list
 end
@@ -2558,7 +2566,8 @@ function runBuild(blocks, onStatus, mine)
                 good()
             end
         end
-        local zone, shrink, farBad = C.burst and learned.zone or C.burst and C.zone or C.minZone, false, { build = 0, shape = 0, block = 0 }
+        local zone, reach = C.burst and C.zone or C.minZone, learned.reach
+        local shrink, farBad = false, { build = 0, shape = 0, block = 0 }
         local stats = { sent = 0, answers = 0, wait = 0, partial = 0, failed = 0, lost = 0 }
 
         -- how long to wait for an answer: measured, so a lost action doesn't cost seconds
@@ -2597,29 +2606,28 @@ function runBuild(blocks, onStatus, mine)
         end
 
         local hold = false -- true: put unfinished blocks back, something has to be measured first
+        local doubt -- a block that may be out of reach, and the zone it was built from
         local nearBad = learned.near
         local reached = 0 -- the farthest that something was built from: within that, distance can't be the problem
         local function distance(block, z)
             local br = brickOf(block)
-            local off = (br and br.Position or block.corner) - z.hover
-            return math.sqrt(off.X * off.X + off.Z * off.Z)
+            return ((br and br.Position or block.corner) - z.hover).Magnitude
         end
         -- something far away was ignored: probably out of reach, so use small zones from now on
         -- z: the zone it was built from. Returns true when distance is the likely reason
         -- kind: what was ignored
         local function ignored(block, z, kind)
-            if z.size > zone then return true end -- the zones just got smaller, it's done again from closer by
+            if reach and (z.reach or math.huge) > reach then return true end -- the zones just got smaller, it's done again from closer by
             local far = distance(block, z)
-            if z.size <= C.minZone or far <= math.max(C.minZone * 0.6, reached - 0.6) then -- 0.6: a block's middle moves half a stud per resize
+            if reach and reach <= 6 or far <= reached - 0.6 then -- 0.6: a block's middle moves half a stud per resize
                 nearBad[kind] += 1
                 return false
             end
             farBad[kind] += 1
             -- when things close by get lost too, it takes more to blame the distance
             local near = nearBad[kind] + (kind == "block" and nearBad.build or 0)
-            if farBad[kind] >= 2 + near * 2 and zone > C.minZone then
-                zone = math.clamp(math.floor(reached * 1.3 / 2) * 2, C.minZone, zone - 2) -- as big as what did work allows
-                learned.zone, shrink = zone, true
+            if farBad[kind] >= (reached > 0 and 2 or 8) + near * 2 then
+                doubt = doubt or { block, z } -- tried on its own first, see checkReach
                 farBad[kind] = 0
             end
             return true
@@ -3018,6 +3026,51 @@ function runBuild(blocks, onStatus, mine)
             end
         end
 
+        -- things far away got ignored. Too far, or just too fast? One action on its own tells
+        local function checkReach(current)
+            local block, z = doubt[1], doubt[2]
+            doubt = nil
+            if reach and (z.reach or math.huge) > reach then return end
+            fly(z.hover)
+            task.wait(0.3 + lag() * 2)
+            for try = 1, 2 do
+                local br, hrp = brickOf(block), alive()
+                local ev = getTool(not br and "Build" or sizeLeft(block) > 0 and "Shape" or "Paint")
+                if stop or not ev or not hrp or br and tooBig(br, block.size) then break end
+                local far, before, works = distance(block, z), br and br.Size, nil
+                if not br then
+                    block.mine = true
+                    ev:FireServer(workspace.Terrain, Enum.NormalId.Top, block.corner, "detailed")
+                    works = function() return brickOf(block) ~= nil end
+                elseif sizeLeft(block) > 0 then
+                    local face
+                    for _, f in FACES do
+                        if block.size[f[1]] - br.Size[f[1]] > 0.5 then face = f[2] end
+                    end
+                    ours[br] = true
+                    ev:FireServer(br, face, hrp.Position, "increase")
+                    works = function() local now = brickOf(block) return now and (now.Size - before).Magnitude > 0.5 end
+                elseif colorOk(block) then
+                    break
+                else
+                    ev:FireServer(br, Enum.NormalId.Left, hrp.Position, "both 🤝", block.color, "plastic", "")
+                    works = function() return colorOk(block) end
+                end
+                stats.sent += 1
+                if waitFor(works, math.min(patience(6, 0.6), 0.5 + lag() * 5)) then
+                    reached = math.max(reached, far + 0.6)
+                    break
+                elseif try == 2 then
+                    reach = math.clamp(math.min(reached + 0.5, far - 0.2, (reach or math.huge) - 0.5), 6, 40)
+                    learned.reach, shrink = reach, true
+                end
+            end
+            if current and not shrink then
+                fly(current.hover)
+                task.wait(0.12 + lag())
+            end
+        end
+
         local pending, done, inRow, fatal, reasons = {}, 0, 0, nil, {}
         for _, k in blocks do -- continuing a build: don't even visit what is already right
             local br = brickOf(k)
@@ -3056,12 +3109,16 @@ function runBuild(blocks, onStatus, mine)
                     why = tostring(good and why or res)
                     reasons[why] = (reasons[why] or 0) + 1
                     if not brickOf(block) then inRow += 1 end
-                    if not stop then
-                        stats.failed += 1
-                        if ignored(block, z, "block") then inRow = 0 end
-                    end
+                    local far = not stop and ignored(block, z, "block")
+                    if far then inRow = 0 end
                     if inRow >= C.giveUp and not stop then fatal = "Too many failures in a row" end
-                    table.insert(failedNow, block)
+                    if far and (block.far or 0) < 2 then -- again later in this pass, from closer by if the zones got smaller
+                        block.far = (block.far or 0) + 1
+                        table.insert(todo, block)
+                    else
+                        if not stop then stats.failed += 1 end
+                        table.insert(failedNow, block)
+                    end
                 end
                 if os.clock() - lastText > 0.1 or done == #blocks then
                     lastText = os.clock()
@@ -3073,7 +3130,7 @@ function runBuild(blocks, onStatus, mine)
 
             while #todo > 0 and not stop and not fatal do
                 -- what failed is tried again from right above it: the middle of a long block can be out of reach even in a small zone
-                local list = zonesOf(todo, pass > 1 and (zone <= C.minZone or pass > 2) and 4 or zone)
+                local list = zonesOf(todo, pass > 1 and (reach or pass > 2) and 4 or zone, reach)
                 todo, shrink = {}, false
                 for _, z in list do
                     if stop or fatal then break end
@@ -3100,6 +3157,9 @@ function runBuild(blocks, onStatus, mine)
                             end
                         elseif hold and running > 0 then
                             task.wait()
+                        elseif doubt then
+                            hold = running > 0
+                            if hold then task.wait() else checkReach(z) end
                         elseif suspicious() then
                             hold = running > 0
                             if hold then task.wait() else test(suspicious(), z, nextOne) end
@@ -3119,6 +3179,8 @@ function runBuild(blocks, onStatus, mine)
                 end
             end
             while running > 0 do task.wait() end
+            for _, k in todo do table.insert(failedNow, k) end
+            if doubt and not stop and not fatal then checkReach() end
             -- late server replies can still change finished blocks, so check them all again
             if not stop and not fatal then
                 task.wait(0.5 + lag() * 4)
@@ -3179,8 +3241,8 @@ function runBuild(blocks, onStatus, mine)
         end
         if all.limited then learned.rate = all.rate < C.rate * 0.95 and all.rate or nil end
         local spent = math.max(0.1, os.clock() - began)
-        report = ("%d blocks in %.1fs, %.0f actions/s, answer %.0f ms, ping %.0f ms, partial %d, failed %d, zone %d, gap %.2f, tool limits %.2f/%.2f/%.2f, all tools %s/s, together %s, pace %.2f/%.2f/%.2f, workers %d"):format(
-            done - skipped, spent, stats.sent / spent, stats.wait / math.max(1, stats.answers) * 1000, lag() * 1000, stats.partial, stats.failed, zone,
+        report = ("%d blocks in %.1fs, %.0f actions/s, answer %.0f ms, ping %.0f ms, partial %d, failed %d, reach %s, gap %.2f, tool limits %.2f/%.2f/%.2f, all tools %s/s, together %s, pace %.2f/%.2f/%.2f, workers %d"):format(
+            done - skipped, spent, stats.sent / spent, stats.wait / math.max(1, stats.answers) * 1000, lag() * 1000, stats.partial, stats.failed, reach and ("%.1f"):format(reach) or "-",
             learned.gap, learned.build, learned.shape, learned.brush, all.limited and math.round(all.rate) or "-", burstOn and "yes" or "no", build.pace, shape.pace, brush.pace, C.workers)
         if fatal then top = fatal .. (top and " - " .. top or "") end
         return done, #blocks - done, top
@@ -3217,20 +3279,19 @@ function runRemove(mine, onStatus)
     local total, gone = #todo, 0
     return flying(function(fly)
         local pacer, rtt = newPacer({ slot = 0, rate = C.rate }), 0.1 + lag() * 1.5
-        local zone = C.burst and (learned.zone or C.zone) or C.minZone
+        local zone, reach = C.burst and C.zone or C.minZone, learned.reach
         local reached, tooFar = 0, 0 -- see runBuild: finds out whether blocks at the edge of a zone are out of reach
         for _ = 1, 5 do
             if stop or #todo == 0 then break end
             local left, shrink = {}, false
-            for _, z in zonesOf(todo, zone) do
+            for _, z in zonesOf(todo, zone, reach) do
                 if stop then break end
                 if not shrink then
                     fly(z.hover)
                     task.wait(0.12 + lag())
                 end
                 local function distance(k)
-                    local off = k.brick.Position - z.hover
-                    return math.sqrt(off.X * off.X + off.Z * off.Z)
+                    return (k.brick.Position - z.hover).Magnitude
                 end
                 -- deletes are sent without waiting, and the ones that didn't work are sent again
                 local nextOne, again, sent = 1, {}, {}
@@ -3259,9 +3320,9 @@ function runRemove(mine, onStatus)
                             gone += 1
                             pacer.good()
                         elseif now - w.at > math.max(0.35, rtt * 4) then
-                            if zone > C.minZone and distance(w) > math.max(C.minZone * 0.6, reached + 0.1) then
+                            if (reach or 7) > 6 and distance(w) > reached + 0.1 then
                                 tooFar += 1
-                                shrink = shrink or tooFar >= 2
+                                shrink = shrink or tooFar >= (reached > 0 and 2 or 8)
                             else
                                 pacer.bad()
                             end
@@ -3279,7 +3340,10 @@ function runRemove(mine, onStatus)
                 for i = nextOne, #z do table.insert(left, z[i]) end
             end
             for _, k in left do k.tries = 0 end
-            if shrink then zone, learned.zone = C.minZone, C.minZone end
+            if shrink then
+                reach, tooFar = math.clamp(math.min(reached, (reach or math.huge) - 1), 6, 40), 0
+                learned.reach = reach
+            end
             if stop then break end
             todo = left
         end
