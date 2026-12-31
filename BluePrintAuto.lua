@@ -2191,7 +2191,7 @@ local alive, report, learned, rememberServer, estimate, runBuild, runRemove, dam
 do
 local TOOLS = { "Build", "Shape", "Paint" }
 local ours = setmetatable({}, { __mode = "k" }) -- bricks this script resized, only these may be deleted
-local painted = setmetatable({}, { __mode = "k" }) -- bricks this script painted, so repairs can skip them
+local painted = setmetatable({}, { __mode = "k" }) -- when this script painted a brick, so repairs can skip them
 local toolCache = {}
 
 function alive()
@@ -2620,7 +2620,7 @@ function runBuild(blocks, onStatus, mine)
             if not ev or not hrp then return false, "Paint tool missing" end
             ev:FireServer(brick, Enum.NormalId.Left, hrp.Position, "both 🤝", block.color, "plastic", "")
             stats.sent += 1
-            painted[brick] = true
+            painted[brick] = os.clock()
             return true
         end
 
@@ -2629,7 +2629,8 @@ function runBuild(blocks, onStatus, mine)
                 if hold then return false, "hold" end
                 local brick = brickOf(block)
                 if not brick then return false, "block disappeared" end
-                if not painted[brick] or try > 1 then
+                -- painted long ago and still the wrong color (it was put back for a while): that paint got lost
+                if not painted[brick] or try > 1 or os.clock() - painted[brick] > 1.5 and not colorOk(block) then
                     local sent, why = sendPaint(block)
                     if not sent then return false, why end
                 end

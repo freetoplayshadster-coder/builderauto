@@ -26,7 +26,7 @@ for round = tonumber(require("@lune/process").args[2] or "") or 1, rounds do
     for name, o in ui do
         if type(o) == "table" and name ~= "tabs" and name ~= "sizes" and name ~= "more" and W.raw(o) and W.raw(o).class == "TextButton" and name ~= "close" and name ~= "auto" then table.insert(buttons, { name, o }) end
     end
-    for name, o in ui.more do if name:sub(1, 3) ~= "row" then table.insert(buttons, { "more " .. name, o }) end end
+    for name, o in ui.more do if W.raw(o).class == "TextButton" then table.insert(buttons, { "more " .. name, o }) end end
     for name, o in ui.tabs do table.insert(buttons, { "tab " .. name, o }) end
     table.insert(buttons, { "size 8", ui.sizes[16] })
     table.insert(buttons, { "size 32", ui.sizes[32] })
