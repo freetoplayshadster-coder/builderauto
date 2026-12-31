@@ -92,7 +92,7 @@ do
         { "Locked mesh, so the shape is rough%.", "Kilitli mesh, o yüzden şekil kaba." }, { "No plain background found, so it was kept%.", "Düz bir arka plan bulunamadı, o yüzden kaldı." },
         { "^Preview ready: ", "Önizleme hazır: " }, { "To keep it: Auto Build, then save it in the Saves tab%.", "Saklamak için: İnşa et, sonra Kayıtlar sekmesinden kaydet." },
         { "Press Auto Build to continue, or Undo to remove it%.", "Devam için İnşa et, silmek için Geri al." }, { "Press Auto Build to retry%.", "Tekrar denemek için İnşa et'e bas." }, { "Press Auto Build%.", "İnşa et'e bas." },
-        { "^Text ready: (%d+) studs wide, ", "Yazı hazır: %1 stud geniş, " }, { "Skipped: ", "Atlanan: " }, { "^Type some text first%.", "Önce bir yazı yaz." }, { "^Making the shape%.%.%.", "Şekil hazırlanıyor..." }, { "^([%a ]-) ready: (%d+x)", "%1 hazır: %2" },
+        { "^Text ready: (%d+) studs wide, ", "Yazı hazır: %1 stud geniş, " }, { "Skipped: ", "Atlanan: " }, { "^Type some text first%.", "Önce bir yazı yaz." }, { "^I don't know these letters: ", "Bu harfleri bilmiyorum: " }, { "^Making the shape%.%.%.", "Şekil hazırlanıyor..." }, { "^([%a ]-) ready: (%d+x)", "%1 hazır: %2" },
         { "^Turbo sends up to 1000 actions per second%. Some games may kick you for that, so try it on something small first%.", "Turbo saniyede 1000 işleme kadar gönderir. Bazı oyunlar bunun için seni atabilir, önce küçük bir şeyde dene." },
         { "^Direction changed%. Press Import again%.", "Yön değişti. Tekrar İçe aktar'a bas." }, { "^Size set to (%d+) %(8 to 128, even numbers%)%.", "Boyut %1 oldu (8-128 arası, çift sayılar)." },
         { "^Nothing placed yet%.", "Henüz bir şey yok." }, { "^Moved in front of you %(snapped to studs%)%.", "Önüne taşındı (studlara hizalandı)." }, { "^Import something first%.", "Önce bir şey aç." }, { "^Cleared%.", "Temizlendi." }, { "^Went back to your spot%.", "Yerine geri döndün." },
@@ -1384,6 +1384,10 @@ v00001111110A04 w0000111115150A x0000110A040A11 y000011110F010E z00001F0204081F
 FONT["{"], FONT["}"] = "02040408040402", "08040402040408"
 FONT["ı"], FONT["♥"], FONT["☺"] = "00000C0404040E", "000A1F1F0E0400", "000A0A00110E00"
 FONT["☹"], FONT["★"], FONT["→"], FONT["←"] = "000A0A000E1100", "04041F0E0E1B11", "0004021F020400", "0004081F080400"
+FONT["↑"], FONT["↓"], FONT["✓"], FONT["•"] = "040E1504040404", "04040404150E04", "00010102140800", "00000E0E0E0000"
+FONT["₺"], FONT["€"], FONT["£"], FONT["°"] = "080A0C1A0D0906", "07081E081E0807", "0609081C08081F", "06090906000000"
+FONT["ß"], FONT["¿"], FONT["¡"], FONT["…"] = "0C12121C12121C", "0400040810110E", "04000404040404", "00000000000015"
+FONT["–"], FONT["—"] = FONT["-"], FONT["-"]
 
 -- accents: base letter, rows above (nearest to the letter first), rows below
 local ACCENT_OF = {
@@ -1391,6 +1395,22 @@ local ACCENT_OF = {
     ["Ğ"] = { "G", { 0, 14, 17 }, {} }, ["ğ"] = { "g", { 14, 17 }, {} }, ["İ"] = { "I", { 0, 4 }, {} },
     ["Ö"] = { "O", { 0, 10 }, {} }, ["ö"] = { "o", { 10 }, {} }, ["Ü"] = { "U", { 0, 10 }, {} }, ["ü"] = { "u", { 10 }, {} },
 }
+
+-- letters of other languages: rows above (nearest to the letter first), the letters, what they are made of
+for _, set in {
+    { { 4, 2 }, "ÁáÉéÍíÓóÚúÝýĆćŃńŚśŹź", "AaEeIıOoUuYyCcNnSsZz" }, { { 4, 8 }, "ÀàÈèÌìÒòÙù", "AaEeIıOoUu" }, { { 10, 4 }, "ÂâÊêÎîÔôÛû", "AaEeIıOoUu" },
+    { { 10 }, "ÄäËëÏï", "AaEeIı" }, { { 22, 13 }, "ÃãÑñÕõ", "AaNnOo" }, { { 4 }, "ÅåŻż", "AaZz" }, { { 4, 10 }, "ČčĚěŘřŠšŽž", "CcEeRrSsZz" },
+} do
+    local bases = {}
+    for _, c in utf8.codes(set[3]) do table.insert(bases, utf8.char(c)) end
+    local n = 0
+    for _, c in utf8.codes(set[2]) do
+        n += 1
+        local rows = table.clone(set[1])
+        if n % 2 == 1 then table.insert(rows, 1, 0) end -- capitals: one row of air
+        ACCENT_OF[utf8.char(c)] = { bases[n], rows, {} }
+    end
+end
 
 -- letter -> set of pixels { x, y } (y 0 = top of a normal letter) and its width; empty side columns are cut
 local function glyph(ch)
@@ -1422,6 +1442,7 @@ end
 function textGrid(text, color, scale, flat, bold, gap)
     gap = gap or 1
     text = text:gsub("\r\n?", "\n"):gsub("<3", "♥"):gsub(":%)", "☺"):gsub(":%(", "☹")
+    for from, to in { ["“"] = '"', ["”"] = '"', ["‘"] = "'", ["’"] = "'", ["❤"] = "♥", ["\u{FE0F}"] = "" } do text = text:gsub(from, to) end -- what phones type
     local lines = {}
     for raw in (text .. "\n"):gmatch("(.-)\n") do
         local cur = ""
@@ -3692,7 +3713,7 @@ end
 function importText(at)
     guarded(function()
         local g, unknown = textGrid(textBox.Text, textColor == "picture" and Color3.new(1, 1, 1) or textColor, math.max(1, size // 16), not upright, C.bold, C.outline and size < 32 and 2 or 1)
-        if not g then return st("Type some text first.", BAD) end
+        if not g then return st(#unknown > 0 and "I don't know these letters: " .. table.concat(unknown, " ") or "Type some text first.", BAD) end
         if textColor == "picture" then g = wrap(g) end
         if C.outline then g = addOutline(g, math.max(1, size // 64)) end
         if BOARDS[board][2] then g = addBoard(g, BOARDS[board][2]) end

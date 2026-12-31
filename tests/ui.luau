@@ -832,6 +832,11 @@ test("bold and outlined letters", { files = {} }, function(W, ui)
     ok("built with outline and board", s:find("^Done") and wrong == 0 and extra == 0, `{s} {wrong} {extra}`)
     ui.text.Text = " " -- nothing to draw
     ok("empty text", W.press(ui.import) == "Type some text first.")
+    ui.text.Text = "ÇçĞğIıİiÖöŞşÜüÂâÎîÛû ÉéÑñÀàÅåŻżČč ₺€£°✓•– “hi” ❤\u{FE0F}"
+    local said = W.press(ui.import)
+    ok("letters of other languages", said:find("^Text ready") and not said:find("Skipped"), said)
+    ui.text.Text = "Жя"
+    ok("unknown letters", W.press(ui.import):find("don't know these letters: Ж я"), W.api.state().status)
     W.press(ui.tabs.ID)
     ok("gone on the ID tab", not ui.more.letters.Visible and ui.detail.Visible and ui.bg.Visible and ui.detail.Size.X.Scale == .5)
 end)

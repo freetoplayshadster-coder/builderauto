@@ -10,7 +10,7 @@ You need the Build, Shape and Paint tools. Delete is needed for Undo and for fix
 
 1. Pick what to build:
    - **ID**: a decal, image, mesh or model ID, a link to a picture on the web, or a build code from a friend
-   - **Text**: write words, pick a color
+   - **Text**: write words, pick a color. Knows Turkish and most other Latin letters, and signs like ♥ ★ ₺ €
    - **Shapes**: ball, heart, stairs and more in the size and color you choose, plus ready-made builds: house, castle, snowman, mushroom, rocket, gift, smiley, sword, car, boat, cake, lighthouse, bridge, cat, robot, plane, flower, crown, throne, and a maze that's new every time
    - **Decals**: click one of your own decals
    - **Saves**: things you built before
