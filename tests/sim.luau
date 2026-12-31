@@ -59,6 +59,7 @@ local function world(file, opt)
     local added = {}
     function bricks:GetDescendants() local o = {} for b in all do table.insert(o, b) end return o end
     bricks.DescendantAdded = { Connect = function(_, f) added[f] = true return { Disconnect = function() added[f] = nil end } end }
+    bricks.DescendantRemoving = { Connect = function() return { Disconnect = function() end } end }
     local BP = { __index = { IsA = function(_, c) return c == "BasePart" end } }
     local function mk(pos, size, color)
         local b = setmetatable({ Position = pos, Size = size, Color = color, Parent = folder, material = "none", SPos = pos, SSize = size }, BP)
@@ -106,7 +107,7 @@ local function world(file, opt)
                 b.SPos, b.SSize = p, s
                 at(reply, function() b.Position, b.Size = p, s end)
             end
-        elseif kind == "Paint" then local b = a[1] b.material = a[6] at(reply, function() b.Color = a[5] end)
+        elseif kind == "Paint" then local b = a[1] b.material = a[6] b.Material = a[6] at(reply, function() b.Color = a[5] end)
         elseif kind == "Delete" then all[a[1]] = nil at(reply, function() a[1].Parent = nil end) end
     end
     local hrp = { AssemblyLinearVelocity = 0, CFrame = CF.new(0, 3, 0) }
@@ -268,7 +269,7 @@ local function world(file, opt)
     local src = fs.readFile(file) .. [[
 
 return { C = C, toBlocks = toBlocks, makeBlocks = makeBlocks, voxBlocks = voxBlocks, voxelize = voxelize, simplify = simplify, cut = cutBackground, estimate = estimate, text = textGrid, SHAPES = SHAPES, shapeGrid = shapeGrid,
-    report = function() return report end, learned = learned, run = runBuild, remove = runRemove, stop = function(v) stop = v end, up = function(v) upright = v end,
+    report = function() return report end, guardOn = function() return guard end, learned = learned, run = runBuild, remove = runRemove, stop = function(v) stop = v end, up = function(v) upright = v end,
     state = function() return { busy = busy, status = statusL.Text, grid = lastGrid, base = lastBase, model = model, size = size, n = curN, raw = lastRaw } end,
     ui = { id = idBox, text = textBox, sizes = sizes, sizeBox = sizeBox, import = importB, auto = autoB, stop = stopB, undo = undoB, move = moveB, clear = clearB,
         rotate = rotateB, up = upB, down = downB, dir = dirB, speed = speedB, detail = detailB, bg = bgB, tabs = tabs, list = list, saveBox = saveBox, save = saveB, more = more, status = statusL, mirror = mirrorB, copies = copiesB, guard = guardB, hex = hexBox, picture = pictureB, wipe = wipeB, board = boardB, saves = saveList, shapes = shapeList, thick = thickB, style = styleB, left = leftB, right = rightB, far = farB, near = nearB, main = main, scale = scale, gui = gui, close = closeB, bar = bar, fill = fill, swatches = colorRow } }]]
@@ -280,7 +281,7 @@ return { C = C, toBlocks = toBlocks, makeBlocks = makeBlocks, voxBlocks = voxBlo
     function W.press(o, ev) W.fire(o, ev) T.wait(0.05) while W.api.state().busy do T.wait(0.05) end return W.api.state().status end
     W.raw = rawOf
     W.key = function(code, typing) for f in keys do f({ KeyCode = code }, typing) end end
-    W.brick = mk
+    W.brick, W.added = mk, added
     function W.go(f)
         local fin, t0 = false, now
         running = true

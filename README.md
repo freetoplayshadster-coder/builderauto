@@ -34,7 +34,7 @@ You need the Build, Shape and Paint tools. Delete is needed for Undo and for fix
 | Mirror | Flips the preview left to right |
 | x1 | Repeats the build 2, 3, 5 or 10 times in a row |
 | Saves > Copy the build next to me | Saves the closest build on the server, yours or a friend's: everything that touches the block nearest to you |
-| Guard | After building, keeps watching and puts back blocks that get deleted or changed, until you press Stop |
+| Guard | Against griefers. After building, keeps watching until you press Stop: puts back what gets deleted, repaints what gets painted, and deletes what others add in, against or right above your build. Blocks that were there before you built are left alone. Needs the Delete tool. Turn it off when a friend wants to build with you |
 | Undo | Deletes your last build. Only touches blocks this script placed |
 | More > Find the fastest speed | Builds the same small thing at every speed, deletes it again and keeps the fastest. Stand on an empty flat spot |
 | More > Language | English or Turkish. Follows your Roblox language until you change it |

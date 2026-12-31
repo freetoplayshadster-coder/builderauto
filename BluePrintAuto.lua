@@ -109,8 +109,10 @@ do
         { "block disappeared", "blok kayboldu" }, { "(%a+) tool missing", "%1 aleti yok" }, { "out of reach", "çok uzakta" }, { "server didn't resize", "sunucu boyutu değiştirmedi" }, { "server didn't paint", "sunucu boyamadı" },
         { "server didn't place %(too far, block limit or no permission%?%)", "sunucu bloğu koymadı (çok uzak, blok sınırı veya izin yok?)" }, { "another block is in the way", "yolda başka bir blok var" }, { "block grew too far", "blok fazla büyüdü" },
         { "changed after it was built", "yapıldıktan sonra değişti" }, { "unknown%.", "bilinmiyor." },
-        { "^Guarding your build %((%d+) repaired%)%. Press Stop or Guard to end%.", "Yapın korunuyor (%1 onarıldı). Bitirmek için Durdur veya Koru'ya bas." }, { "^Stopped guarding, (%d+) blocks were repaired%.", "Koruma bitti, %1 blok onarıldı." },
-        { "^Guard on: after Auto Build the build is watched and repaired until you press Stop%.", "Koruma açık: İnşa et bitince, Durdur'a basana kadar yapı izlenir ve onarılır." }, { "^Guard off%.", "Koruma kapalı." },
+        { "^Guarding your build %((%d+) repaired, (%d+) added blocks deleted%)%. Press Stop or Guard to end%.", "Yapın korunuyor (%1 onarıldı, %2 yabancı blok silindi). Bitirmek için Durdur veya Koru'ya bas." },
+        { "Last added by (.-)%.", "Son ekleyen: %1." }, { "(%d+) blocks can't be repaired yet: ", "%1 blok henüz onarılamadı: " }, { "You need the Delete tool to remove what others add%.", "Başkalarının eklediğini silmek için Delete aleti lazım." },
+        { "^Stopped guarding, (%d+) blocks were repaired and (%d+) added ones deleted%.", "Koruma bitti: %1 blok onarıldı, %2 yabancı blok silindi." },
+        { "^Guard on: after Auto Build the build is watched until you press Stop%. It's repaired, and what others add is deleted%.", "Koruma açık: İnşa et bitince Durdur'a basana kadar yapı izlenir, onarılır ve başkalarının eklediği silinir." }, { "^Guard off%.", "Koruma kapalı." },
         -- removing
         { "^Nothing to undo%. It only removes blocks built since the script started%.", "Geri alınacak bir şey yok. Sadece script açıldıktan sonra yapılanları siler." }, { "^Delete your last build %((%d+) blocks%)%? Press Undo again%.", "Son yapın silinsin mi (%1 blok)? Tekrar Geri al'a bas." },
         { "^Removing%.%.%.", "Siliniyor..." }, { "^Stopped, (%d+) removed%.", "Durdu, %1 blok silindi." }, { "Press Undo to continue%.", "Devam için Geri al'a bas." }, { "Removed (%d+) / (%d+)", "Silindi: %1 / %2" }, { "^Removed all (%d+) blocks%.", "%1 bloğun hepsi silindi." },
@@ -2312,7 +2314,8 @@ end
 ---------------------------------------------------------------- build engine
 local guard = false
 --ENGINE-START
-local alive, report, learned, rememberServer, estimate, runBuild, runRemove, damage
+local alive, report, learned, rememberServer, estimate, runBuild, runRemove
+local patrol = {} -- what Guard needs: patrol.present, patrol.look, patrol.start
 do
 local TOOLS = { "Build", "Shape", "Paint" }
 local ours = setmetatable({}, { __mode = "k" }) -- bricks this script resized, only these may be deleted
@@ -2746,6 +2749,7 @@ function runBuild(blocks, onStatus, mine)
         local function colorOk(block)
             local br = brickOf(block)
             if not br then return false end
+            if block.material and br.Material ~= block.material then return false end
             local x, y = br.Color, block.color
             return math.abs(x.R - y.R) + math.abs(x.G - y.G) + math.abs(x.B - y.B) < 0.05
         end
@@ -3277,23 +3281,81 @@ function runBuild(blocks, onStatus, mine)
 
 end
 
--- how many of these blocks are gone or changed (only looks, builds nothing)
-function damage(blocks)
-    local at, n = {}, 0
+local function halfKey(p) return math.floor(p.X * 2 + 0.5) .. "," .. math.floor(p.Y * 2 + 0.5) .. "," .. math.floor(p.Z * 2 + 0.5) end
+-- by owner, place and size instead of the brick itself: far away bricks can be unloaded and come back
+local function brickKey(o) return o.Parent.Name .. ":" .. halfKey(o.Position) .. ":" .. halfKey(o.Size) end
+
+-- everything that is on the server right now, so Guard never touches what was there before you built
+function patrol.present()
+    local set = {}
     local bricks = workspace:FindFirstChild("Bricks")
     for _, o in bricks and bricks:GetDescendants() or {} do
-        if o:IsA("BasePart") and o.Parent and o.Parent.Name == LP.Name then
-            local p = o.Position
-            at[math.floor(p.X * 2 + 0.5) .. "," .. math.floor(p.Y * 2 + 0.5) .. "," .. math.floor(p.Z * 2 + 0.5)] = o
+        if o:IsA("BasePart") and o.Parent then set[brickKey(o)] = true end
+    end
+    return set
+end
+
+-- looks at a finished build, changes nothing. before: from patrol.present
+-- returns: how many blocks are gone or changed, bricks that don't belong there (brick -> its key), how many, who placed one of them
+function patrol.look(blocks, before)
+    local at, odd, n = {}, {}, 0
+    local bad, count, who = {}, 0, nil
+    local x0, y0, z0, x1, y1, z1 = math.huge, math.huge, math.huge, -math.huge, -math.huge, -math.huge
+    for _, k in blocks do
+        local a = k.corner - Vector3.new(0.5, 0.5, 0.5)
+        local b = a + k.size
+        x0, y0, z0 = math.min(x0, a.X), math.min(y0, a.Y), math.min(z0, a.Z)
+        x1, y1, z1 = math.max(x1, b.X), math.max(y1, b.Y), math.max(z1, b.Z)
+    end
+    x0, y0, z0, x1, y1, z1 = x0 - 3, y0 - 3, z0 - 3, x1 + 3, y1 + 10, z1 + 3 -- around the build, and what hangs over it
+    local bricks = workspace:FindFirstChild("Bricks")
+    for _, o in bricks and bricks:GetDescendants() or {} do
+        if o:IsA("BasePart") and o.Parent then
+            local p, h, own = o.Position, o.Size / 2, o.Parent.Name == LP.Name
+            if own then at[halfKey(p)] = o end
+            if p.X - h.X < x1 and p.X + h.X > x0 and p.Y - h.Y < y1 and p.Y + h.Y > y0 and p.Z - h.Z < z1 and p.Z + h.Z > z0 and not before[brickKey(o)] then
+                if own then
+                    odd[o] = true
+                else
+                    bad[o] = brickKey(o)
+                    count += 1
+                    who = o.Parent.Name
+                end
+            end
         end
     end
     for _, k in blocks do
-        local p = k.corner - Vector3.new(0.5, 0.5, 0.5) + k.size / 2
-        local o = at[math.floor(p.X * 2 + 0.5) .. "," .. math.floor(p.Y * 2 + 0.5) .. "," .. math.floor(p.Z * 2 + 0.5)]
-        local c = o and o.Color
-        if not o or (o.Size - k.size).Magnitude > 0.1 or math.abs(c.R - k.color.R) + math.abs(c.G - k.color.G) + math.abs(c.B - k.color.B) >= 0.05 then n += 1 end
+        local o = at[halfKey(k.corner - Vector3.new(0.5, 0.5, 0.5) + k.size / 2)]
+        if o and (o.Size - k.size).Magnitude <= 0.1 then
+            odd[o] = nil
+            local c = o.Color
+            if math.abs(c.R - k.color.R) + math.abs(c.G - k.color.G) + math.abs(c.B - k.color.B) >= 0.05 or k.material and o.Material ~= k.material then
+                n += 1
+            elseif k.material == nil and painted[o] then
+                k.material = o.Material -- how it looks when it's right, to notice when somebody changes that
+            end
+        else
+            n += 1
+        end
     end
-    return n
+    -- your own blocks that somebody resized: a piece that's too small can grow again, anything else is in the way
+    for o in odd do
+        local a, b = o.Position - o.Size / 2, o.Position + o.Size / 2
+        local wrong = false
+        for _, k in blocks do
+            local c = k.corner - Vector3.new(0.5, 0.5, 0.5)
+            local d = c + k.size
+            if a.X < d.X - 0.1 and b.X > c.X + 0.1 and a.Y < d.Y - 0.1 and b.Y > c.Y + 0.1 and a.Z < d.Z - 0.1 and b.Z > c.Z + 0.1 then
+                wrong = (a - c).Magnitude > 0.1 or b.X > d.X + 0.1 or b.Y > d.Y + 0.1 or b.Z > d.Z + 0.1
+                if not wrong then break end
+            end
+        end
+        if wrong then
+            bad[o] = brickKey(o)
+            count += 1
+        end
+    end
+    return n, bad, count, who
 end
 
 -- deletes bricks from a set made by runBuild. returns: removed, left
@@ -3426,25 +3488,75 @@ function job(fn)
     end)
 end
 
--- Guard: keeps looking at the finished build and repairs it when blocks disappear or change, until Stop
-local function watch(blocks, mine)
-    local repaired = 0
-    while not stop and guard and gui.Parent do
-        bar.Visible = false
-        st(("Guarding your build (%d repaired). Press Stop or Guard to end."):format(repaired), GOOD)
-        local deadline = os.clock() + 3
-        while os.clock() < deadline and not stop and guard do task.wait(0.1) end
-        if stop or not guard then break end
-        local n = damage(blocks)
-        if n > 0 and alive() then
-            home, bar.Visible = myCFrame() or home, true
-            local _, failed = runBuild(blocks, progress, mine)
-            goBack()
-            repaired += math.max(0, n - failed)
-            if failed > 0 and not stop then task.wait(5) end -- somebody may be standing in the way
+-- deletes what others added to the build. returns how many, and the problem if there is one
+local function clean(bad, before)
+    local ok, gone = pcall(runRemove, bad, progress)
+    if not ok then return 0, tostring(gone) end
+    if not stop then
+        for o, key in bad do -- it won't go: leave it, or this would never end
+            if o.Parent then before[key] = true end
         end
     end
-    st(("Stopped guarding, %d blocks were repaired."):format(repaired))
+    return gone
+end
+
+-- Guard: keeps looking at the finished build until Stop. What disappears or changes is repaired, what others add is deleted
+local function watch(blocks, this)
+    local repaired, removed, who, why = 0, 0, nil, nil
+    local pause, noDelete = 1, 0
+    local changed = false
+    local conns = {}
+    local bricks = workspace:FindFirstChild("Bricks")
+    if bricks then
+        for _, event in { bricks.DescendantAdded, bricks.DescendantRemoving } do
+            table.insert(conns, event:Connect(function() changed = true end))
+        end
+    end
+    local left = 0
+    while not stop and guard and gui.Parent do
+        bar.Visible = false
+        title.Text = "   Blue Print | MuZo"
+        local text = ("Guarding your build (%d repaired, %d added blocks deleted). Press Stop or Guard to end."):format(repaired, removed)
+        if who then text ..= " Last added by " .. who .. "." end
+        if left > 0 then text ..= (" %d blocks can't be repaired yet: %s."):format(left, why or "unknown") end
+        if os.clock() < noDelete then text ..= " You need the Delete tool to remove what others add." end
+        st(text, (left > 0 or os.clock() < noDelete) and WARN or GOOD)
+        -- right after something is placed or deleted, or every 3 seconds: paint gives no signal
+        local began = os.clock()
+        while not stop and guard and os.clock() - began < math.max(3, pause) and not (changed and os.clock() - began >= pause) do task.wait(0.1) end
+        if stop or not guard then break end
+        changed = false
+        local n, bad, count, name = patrol.look(blocks, this.before)
+        if os.clock() < noDelete then count = 0 end
+        if (n > 0 or count > 0) and alive() then
+            home, bar.Visible = myCFrame() or home, true
+            if count > 0 then
+                local gone, problem = clean(bad, this.before)
+                removed += gone
+                who = name or who
+                if problem then noDelete = os.clock() + 10 end
+            end
+            left = 0
+            if n > 0 and not stop then
+                local _, failed, reason = runBuild(blocks, progress, this.mine)
+                left, why = failed, reason
+                repaired += math.max(0, n - failed)
+            end
+            goBack()
+            pause = left > 0 and math.min(60, math.max(5, pause * 2)) or 1 -- somebody may be standing in the way
+        end
+    end
+    for _, c in conns do c:Disconnect() end
+    st(("Stopped guarding, %d blocks were repaired and %d added ones deleted."):format(repaired, removed))
+    return left == 0
+end
+
+-- Guard pressed after a build was already finished: guard that one. false when there is nothing to guard
+function patrol.start()
+    local last = jobs[#jobs]
+    if busy or model or not last or not last.blocks or not next(last.mine) then return false end
+    job(function() watch(last.blocks, last) end)
+    return true
 end
 
 function auto()
@@ -3460,8 +3572,11 @@ function auto()
             if model then model.Parent = nil end
             local this = jobs[#jobs]
             if not this or this.grid ~= lastGrid or this.base ~= lastBase then
-                this = { grid = lastGrid, base = lastBase, mine = {} }
+                this = { grid = lastGrid, base = lastBase, mine = {}, before = patrol.present() }
                 table.insert(jobs, this)
+            elseif guard then -- building it again: first remove what others put there in the meantime
+                local _, bad, count = patrol.look(blocks, this.before)
+                if count > 0 then clean(bad, this.before) end
             end
             local done, failed, why = runBuild(blocks, progress, this.mine)
             report = ("[BluePrint] %s: %s%s"):format(C.mode, report, why and ", problem: " .. why or "")
@@ -3477,7 +3592,8 @@ function auto()
             else
                 st(("Built %d, failed %d: %s. Press Auto Build to retry."):format(done, failed, why or "unknown"), WARN)
             end
-            if allGood and guard then watch(blocks, this.mine) end
+            if allGood then this.blocks = blocks end
+            if guard and done > 0 then allGood = watch(blocks, this) or allGood end
         end)
         if allGood or not gui.Parent then
             clear()
@@ -3900,7 +4016,7 @@ local turkish = false
 local function save()
     pcall(function()
         writefile(SETTINGS, S.HttpService:JSONEncode({ size = size, speed = speed, up = upright, detail = detail, bg = dropBG, style = style, thick = thick, board = board,
-            frame = C.frame, bold = C.bold, outline = C.outline, turkish = turkish, sound = C.sound, back = C.goBack, credit = C.announce }))
+            frame = C.frame, bold = C.bold, outline = C.outline, turkish = turkish, sound = C.sound, back = C.goBack, credit = C.announce, guard = guard }))
     end)
 end
 
@@ -3935,6 +4051,8 @@ setSpeed(speeds[saved.speed] and saved.speed or 2)
 setUp(saved.up == true)
 setDetail(DETAIL[saved.detail] and saved.detail or 2)
 setBG(saved.bg == true)
+guard = saved.guard == true
+guardB.BackgroundColor3 = guard and ACCENT or PANEL
 do -- More tab
     turkish = saved.turkish
     if turkish == nil then -- never chosen: follow Roblox
@@ -4124,7 +4242,9 @@ undoB.Activated:Connect(undo)
 guardB.Activated:Connect(function()
     guard = not guard
     guardB.BackgroundColor3 = guard and ACCENT or PANEL
-    if not busy then st(guard and "Guard on: after Auto Build the build is watched and repaired until you press Stop." or "Guard off.") end
+    save()
+    if busy or guard and patrol.start() then return end
+    st(guard and "Guard on: after Auto Build the build is watched until you press Stop. It's repaired, and what others add is deleted." or "Guard off.")
 end)
 wipeB.Activated:Connect(wipe)
 

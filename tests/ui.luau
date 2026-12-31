@@ -471,6 +471,67 @@ test("guard", {}, function(W, ui)
     ok("stop ends it", not W.api.state().busy and W.api.state().status:find("Stopped guarding"), W.api.state().status)
 end)
 
+local guardFiles = {}
+test("guard against griefers", { files = guardFiles }, function(W, ui)
+    local function by(name, pos, size) local b = W.brick(pos, size, C3.new(1, 0, 0)) b.Parent = { Name = name } return b end
+    local function alive(b) return W.all[b] ~= nil end
+    W.import(3)
+    local base = W.api.state().base.Position
+    local neighbor = by("Neighbor", base + V3.new(1.5, 4.5, .5), V3.one) -- was there before the build
+    W.press(ui.guard)
+    W.fire(ui.auto)
+    local function status() return W.api.state().status end
+    local function until_(text, most) local t = W.now() repeat W.wait(.1) until status():find(text) or W.now() - t > most return W.now() - t end
+    until_("^Guarding", 100)
+    local blocks = {}
+    for b in W.all do if b ~= neighbor then table.insert(blocks, b) end end
+    table.sort(blocks, function(m, n) return m.SPos.X * 1000 + m.SPos.Z < n.SPos.X * 1000 + n.SPos.Z end)
+    local n = count(W)
+    -- one brick on top of the build, one hanging above it, one far away
+    local top, above, far = by("Griefer", base + V3.new(.5, 1.5, .5), V3.one), by("Griefer", base + V3.new(3.5, 7.5, 3.5), V3.new(4, 1, 4)), by("Griefer", base + V3.new(60, .5, 0), V3.one)
+    for f in W.added do f(top) end
+    local took = until_("2 added blocks deleted", 30)
+    ok("added blocks go", not alive(top) and not alive(above) and took < 8, `{took} {status()}`)
+    ok("names the griefer", status():find("Last added by Griefer"), status())
+    ok("leaves the neighbors alone", alive(neighbor) and alive(far))
+    -- painted, another material, made bigger, deleted
+    blocks[1].Color = C3.new(0, 0, 0)
+    blocks[2].Material, blocks[2].material = "neon", "neon"
+    blocks[3].Size += V3.new(0, 1, 0) blocks[3].Position += V3.new(0, .5, 0) blocks[3].SSize, blocks[3].SPos = blocks[3].Size, blocks[3].Position
+    W.all[blocks[4]] = nil blocks[4].Parent = nil
+    until_("4 repaired", 60)
+    W.wait(1)
+    W.all[neighbor], W.all[far] = nil, nil
+    local wrong, extra = W.built()
+    ok("everything is right again", wrong == 0 and extra == 0 and count(W) == n - 1, `{wrong} {extra} {count(W)} {n} {status()}`)
+    W.press(ui.stop) W.wait(1)
+    ok("tells what it did", status():find("4 blocks were repaired and 3 added ones deleted"), status())
+    -- while nobody was watching
+    local late = by("Griefer", base + V3.new(2.5, 1.5, .5), V3.one)
+    W.press(ui.guard) W.wait(3)
+    ok("guard off leaves it", alive(late))
+    W.fire(ui.guard)
+    until_("1 added blocks deleted", 30)
+    ok("guard on again starts right away", not alive(late), status())
+    W.press(ui.stop)
+end)
+
+test("guard stays on", { files = guardFiles }, function(W, ui)
+    ok("remembered", W.api.guardOn(), guardFiles["BluePrintSettings.json"])
+end)
+
+test("guard without the Delete tool", { noDelete = true }, function(W, ui)
+    W.import(3)
+    local base = W.api.state().base.Position
+    W.press(ui.guard) W.fire(ui.auto)
+    local function status() return W.api.state().status end
+    local t = W.now() repeat W.wait(.2) until status():find("^Guarding") or W.now() - t > 100
+    W.brick(base + V3.new(.5, 1.5, .5), V3.one, C3.new(1, 0, 0)).Parent = { Name = "Griefer" }
+    t = W.now() repeat W.wait(.2) until status():find("need the Delete tool") or W.now() - t > 30
+    ok("says so and keeps repairing", status():find("need the Delete tool") and status():find("^Guarding"), status())
+    W.press(ui.stop)
+end)
+
 test("relief", {}, function(W, ui)
     W.import(1)
     while ui.thick.Text ~= "Thick: Relief" do W.press(ui.thick) end
