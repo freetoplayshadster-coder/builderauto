@@ -680,6 +680,60 @@ test("private inventory", {}, function(W, ui)
     ok("says what to do", W.api.state().status:find("privacy settings"), W.api.state().status)
 end)
 
+-- More tab
+files = {}
+for name, opt in { fine = {}, laggy = { ping = .3 }, ["tool limit"] = { cooldown = .05 }, ["loses some"] = { loss = .05 } } do
+    opt.files = if name == "fine" then files else nil
+    test("speed test: " .. name, opt, function(W, ui)
+        W.press(ui.tabs.More)
+        ok("only the buttons of this tab", ui.more.test.Visible and not ui.id.Visible and not ui.undo.Parent.Visible)
+        local t = W.now()
+        local s = W.press(ui.more.test)
+        local pick = s:match("^Fastest here: (%a+)%.")
+        print(("speed test, %s: %.0fs, %s"):format(name, W.now() - t, s))
+        ok("found one, " .. name, pick and ui.speed.Text == "Speed: " .. pick, s)
+        W.wait(3)
+        ok("cleaned up, " .. name, count(W) == 0, count(W))
+        ok("didn't touch the undo list", W.press(ui.undo):find("Nothing to undo"))
+        if name ~= "fine" then return end
+        -- stopped half way
+        W.fire(ui.more.test) W.wait(1.5) W.fire(ui.stop)
+        while W.api.state().busy do W.wait(.1) end
+        W.wait(3)
+        ok("stopped", W.api.state().status == "Speed test stopped." and count(W) == 0, `{W.api.state().status} {count(W)}`)
+        ok("same speed as before", ui.speed.Text == "Speed: " .. pick, ui.speed.Text)
+        -- something in the way
+        W.press(ui.tabs.Shapes) W.press(child(ui.shapes, "Ball")) W.press(ui.auto)
+        W.wait(3)
+        local before = count(W)
+        ok("not on top of a build", W.press(ui.more.test):find("^There are blocks here") and count(W) == before)
+        W.press(ui.more.sound) W.press(ui.more.credit) W.press(ui.more.back)
+        ok("switches", ui.more.sound.Text == "Sound: Off" and ui.more.credit.Text == "Credit: Off" and ui.more.back.Text == "Go back: Off")
+    end)
+end
+test("switches are remembered", { files = files }, function(W, ui)
+    ok("switches kept", ui.more.sound.Text == "Sound: Off" and ui.more.credit.Text == "Credit: Off" and ui.more.back.Text == "Go back: Off")
+    ok("still English", ui.auto.Text == "2. Auto Build")
+end)
+
+files = {}
+test("Turkish", { locale = "tr-tr", files = files }, function(W, ui)
+    ok("follows Roblox", ui.auto.Text == "2. İnşa et" and ui.speed.Text == "Hız: Normal" and ui.id.PlaceholderText:find("link veya"), ui.auto.Text)
+    ok("messages", W.press(ui.auto) == "Önce İçe aktar'a bas ki yapılacak bir önizleme olsun.", ui.status.Text)
+    W.import(1)
+    ok("numbers", ui.status.Text:find("^Önizleme hazır: 16x16, %d+ blok, yaklaşık %d+ sn%. İnşa et'e bas%.$"), ui.status.Text)
+    W.press(ui.auto)
+    ok("done", ui.status.Text:find("^Bitti: %d+ bloğun hepsi %d+ sn içinde yapıldı%."), ui.status.Text)
+    ok("built right", select(2, W.built()) == 0)
+    W.press(ui.detail)
+    ok("buttons", ui.detail.Text:find("^Detay: "), ui.detail.Text)
+    W.press(ui.more.language)
+    ok("English again", ui.auto.Text == "2. Auto Build" and ui.detail.Text:find("^Detail: ") and ui.more.language.Text == "Language: English")
+end)
+test("language is remembered", { locale = "tr-tr", files = files }, function(W, ui)
+    ok("stays English", ui.auto.Text == "2. Auto Build")
+end)
+
 test("small screen, arrows, hide key", { screen = 330 }, function(W, ui)
     ok("shrinks", ui.scale.Scale < .85 and ui.main.Size.Y.Offset * ui.scale.Scale <= 330, `{ui.scale.Scale} {ui.main.Size}`)
     for name, t in ui.tabs do

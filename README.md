@@ -33,6 +33,9 @@ You need the Build, Shape and Paint tools. Delete is needed for Undo and for fix
 | x1 | Repeats the build 2, 3, 5 or 10 times in a row |
 | Guard | After building, keeps watching and puts back blocks that get deleted or changed, until you press Stop |
 | Undo | Deletes your last build. Only touches blocks this script placed |
+| More > Find the fastest speed | Builds the same small thing at every speed, deletes it again and keeps the fastest. Stand on an empty flat spot |
+| More > Language | English or Turkish. Follows your Roblox language until you change it |
+| More > Sound, Go back, Credit | Sound when a build is finished, return to where you started, credit message in chat |
 | Right Shift | Hides or shows the menu |
 
 **Saves**: "Save everything I built" writes all your blocks on this server to a file. Click its name later to place it in front of you, or **Spot** to put it exactly where it stood. Your executor must be able to save files.

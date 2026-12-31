@@ -171,6 +171,7 @@ local function world(file, opt)
         end
         return false
     end
+    local texts = opt.texts
     local function instance(class)
         local raw = { class = class, kids = {}, props = { Name = class }, ev = {} }
         local o = setmetatable({}, { raw = raw, __index = function(self, k)
@@ -202,6 +203,7 @@ local function world(file, opt)
                 if to then table.insert(to, self) end
             end
             raw.props[k] = v
+            if texts and (k == "Text" or k == "PlaceholderText") then texts[v] = class end
         end })
         return o
     end
@@ -239,6 +241,7 @@ local function world(file, opt)
         Players = { LocalPlayer = me },
         UserInputService = { InputChanged = sig({}), InputBegan = sig(keys) },
         TextChatService = { ChatVersion = "legacy" },
+        LocalizationService = { RobloxLocaleId = opt.locale or "en-us", SystemLocaleId = "en-us" },
         HttpService = { JSONEncode = function(_, t) return json.encode("json", t) end, JSONDecode = function(_, t) return json.decode("json", t) end, UrlEncode = function(_, t) return t end },
         AssetService = {
             CreateEditableImageAsync = function(_, id)
@@ -268,7 +271,7 @@ return { C = C, toBlocks = toBlocks, makeBlocks = makeBlocks, voxBlocks = voxBlo
     report = function() return report end, learned = learned, run = runBuild, remove = runRemove, stop = function(v) stop = v end, up = function(v) upright = v end,
     state = function() return { busy = busy, status = statusL.Text, grid = lastGrid, base = lastBase, model = model, size = size, n = curN, raw = lastRaw } end,
     ui = { id = idBox, text = textBox, sizes = sizes, sizeBox = sizeBox, import = importB, auto = autoB, stop = stopB, undo = undoB, move = moveB, clear = clearB,
-        rotate = rotateB, up = upB, down = downB, dir = dirB, speed = speedB, detail = detailB, bg = bgB, tabs = tabs, list = list, saveBox = saveBox, save = saveB, mirror = mirrorB, copies = copiesB, guard = guardB, hex = hexBox, picture = pictureB, wipe = wipeB, board = boardB, saves = saveList, shapes = shapeList, thick = thickB, style = styleB, left = leftB, right = rightB, far = farB, near = nearB, main = main, scale = scale, gui = gui, close = closeB, bar = bar, fill = fill, swatches = colorRow } }]]
+        rotate = rotateB, up = upB, down = downB, dir = dirB, speed = speedB, detail = detailB, bg = bgB, tabs = tabs, list = list, saveBox = saveBox, save = saveB, more = more, status = statusL, mirror = mirrorB, copies = copiesB, guard = guardB, hex = hexBox, picture = pictureB, wipe = wipeB, board = boardB, saves = saveList, shapes = shapeList, thick = thickB, style = styleB, left = leftB, right = rightB, far = farB, near = nearB, main = main, scale = scale, gui = gui, close = closeB, bar = bar, fill = fill, swatches = colorRow } }]]
     local W = { stats = stats, all = all, me = me, hum = hum, hrp = hrp, respawn = spawnChar, at = at, files = files, ws = ws, gui = gui, wait = T.wait, now = function() return now end }
     local chunk = luau.load(luau.compile(src, { optimizationLevel = 1, debugLevel = 2 }), { environment = env, injectGlobals = true, debugName = "script" })
     T.spawn(function() W.api = chunk() end)

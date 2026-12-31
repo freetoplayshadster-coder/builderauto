@@ -27,6 +27,7 @@ local C = {
     giveUp = 30,     -- stop after this many failures in a row
     goBack = true,   -- return to where you started when the build is finished
     announce = true, -- credit message in chat on start
+    sound = true,    -- short sound when a build is finished
 }
 local PLATE = Color3.fromRGB(163, 162, 165)
 local WIDTH, ROW = 190, 22
@@ -50,6 +51,108 @@ local function say(m)
             S.ReplicatedStorage.DefaultChatSystemChatEvents.SayMessageRequest:FireServer(m, "All")
         end
     end)
+end
+
+---------------------------------------------------------------- language
+-- every text is written in English in the code and goes through put(), which shows it in the chosen language
+local put, setLanguage
+do
+    local turkish, shown = false, setmetatable({}, { __mode = "k" }) -- shown: object -> { property, English text }
+    local WORDS = {
+        ID = "ID", Text = "Yazı", Shapes = "Şekiller", Decals = "Decaller", Saves = "Kayıtlar", More = "Diğer",
+        ["ID, link or build code"] = "ID, link veya yapı kodu", ["Your text (Enter = new line)"] = "Yazın (Enter = yeni satır)", ["Name for this save"] = "Kaydın adı",
+        ["My picture"] = "Resmim", ["Save everything I built"] = "Yaptığım her şeyi kaydet", ["Delete everything I built"] = "Yaptığım her şeyi sil", ["Refresh my decals"] = "Decallerimi yenile",
+        ["1. Import (preview)"] = "1. İçe aktar (önizleme)", ["2. Auto Build"] = "2. İnşa et", Stop = "Durdur", Move = "Taşı", Clear = "Kaldır", Undo = "Geri al", Guard = "Koru",
+        Rotate = "Çevir", Mirror = "Ayna", Up = "Yukarı", Down = "Aşağı", Left = "Sol", Right = "Sağ", Away = "Uzak", Near = "Yakın", Spot = "Yeri", Share = "Paylaş",
+        ["Find the fastest speed"] = "En hızlı ayarı bul", ["Language: English"] = "Dil: Türkçe",
+        House = "Ev", Castle = "Kale", Snowman = "Kar adam", Mushroom = "Mantar", Rocket = "Roket", Gift = "Hediye", Smiley = "Gülen yüz", Sword = "Kılıç", Maze = "Labirent",
+        Ball = "Top", Dome = "Kubbe", Cube = "Küp", Pyramid = "Piramit", Tower = "Kule", Cone = "Koni", Heart = "Kalp", Star = "Yıldız", Diamond = "Elmas", Ring = "Halka",
+        Arch = "Kemer", Stairs = "Merdiven", Spiral = "Sarmal", Tree = "Ağaç", Wall = "Duvar", Floor = "Zemin",
+    }
+    -- "Name: Value" buttons
+    local NAMES = { Direction = "Yön", Speed = "Hız", Detail = "Detay", BG = "Fon", Thick = "Kalınlık", Style = "Stil", Board = "Pano", Sound = "Ses", ["Go back"] = "Geri dön", Credit = "Sohbet" }
+    local VALUES = {
+        Flat = "Yatay", Up = "Dik", Safe = "Güvenli", Normal = "Normal", Fast = "Hızlı", Old = "Eski", Full = "Tam", High = "Yüksek", Medium = "Orta", Low = "Düşük", Keep = "Kalsın", Remove = "Sil",
+        Relief = "Kabartma", Vivid = "Canlı", Bright = "Parlak", Dark = "Koyu", Gray = "Gri", Sepia = "Sepya", Invert = "Negatif", None = "Yok", Black = "Siyah", White = "Beyaz", Blue = "Mavi", Red = "Kırmızı", Wood = "Ahşap",
+        On = "Açık", Off = "Kapalı",
+    }
+    -- parts of status messages, in this order. %1, %2 = what was in the brackets
+    local PARTS = {
+        { "^Ready%. Import first, then Auto Build%.", "Hazır. Önce İçe aktar, sonra İnşa et." },
+        { "^Error: ", "Hata: " },
+        -- pictures
+        { "The picture file is cut off", "Resim dosyası yarım kalmış" }, { "The picture file is damaged", "Resim dosyası bozuk" }, { "That isn't a PNG picture", "Bu bir PNG resmi değil" }, { "That picture is too big", "Bu resim çok büyük" },
+        { "That link doesn't lead to a picture I can read", "Bu linkte okuyabildiğim bir resim yok" }, { "Roblox has no preview for it", "Roblox'ta bunun önizlemesi yok" }, { "Roblox's preview couldn't be loaded", "Roblox önizlemesi yüklenemedi" },
+        { "Roblox returned no image", "Roblox resim göndermedi" }, { "Roblox returned no mesh", "Roblox mesh göndermedi" }, { "The mesh is empty", "Mesh boş" }, { "^Reading shape (%d+) / (%d+)%.%.%.", "Şekil okunuyor %1 / %2..." },
+        { "That isn't a build code", "Bu bir yapı kodu değil" }, { "The build code is cut off, copy all of it", "Yapı kodu yarım, hepsini kopyala" }, { "The build code is damaged", "Yapı kodu bozuk" },
+        { "Import a picture on the ID tab first, then come back", "Önce ID sekmesinden bir resim aç, sonra buraya dön" }, { "Can't read this ID: ", "Bu ID okunamadı: " },
+        { "^Downloading the picture%.%.%.", "Resim indiriliyor..." }, { "^Checking what this ID is%.%.%.", "Bu ID'nin ne olduğuna bakılıyor..." }, { "^Reading pixels%.%.%.", "Pikseller okunuyor..." },
+        { "^Not a readable image, trying it as a mesh%.%.%.", "Okunabilir bir resim değil, mesh olarak deneniyor..." }, { "^Using Roblox's preview picture%.%.%.", "Roblox'un önizleme resmi kullanılıyor..." },
+        { "Type an ID or a picture link first, or pick one in the Decals tab%.", "Önce bir ID veya resim linki yaz ya da Decaller sekmesinden seç." }, { "That image is fully transparent%.", "Bu resim tamamen şeffaf." },
+        { "Locked mesh, so the shape is rough%.", "Kilitli mesh, o yüzden şekil kaba." }, { "No plain background found, so it was kept%.", "Düz bir arka plan bulunamadı, o yüzden kaldı." },
+        { "^Preview ready: ", "Önizleme hazır: " }, { "To keep it: Auto Build, then save it in the Saves tab%.", "Saklamak için: İnşa et, sonra Kayıtlar sekmesinden kaydet." },
+        { "Press Auto Build to continue, or Undo to remove it%.", "Devam için İnşa et, silmek için Geri al." }, { "Press Auto Build to retry%.", "Tekrar denemek için İnşa et'e bas." }, { "Press Auto Build%.", "İnşa et'e bas." },
+        { "^Text ready: (%d+) studs wide, ", "Yazı hazır: %1 stud geniş, " }, { "Skipped: ", "Atlanan: " }, { "^Type some text first%.", "Önce bir yazı yaz." }, { "^Making the shape%.%.%.", "Şekil hazırlanıyor..." }, { "^([%a ]-) ready: (%d+x)", "%1 hazır: %2" },
+        { "^Direction changed%. Press Import again%.", "Yön değişti. Tekrar İçe aktar'a bas." }, { "^Size set to (%d+) %(8 to 128, even numbers%)%.", "Boyut %1 oldu (8-128 arası, çift sayılar)." },
+        { "^Nothing placed yet%.", "Henüz bir şey yok." }, { "^Moved in front of you %(snapped to studs%)%.", "Önüne taşındı (studlara hizalandı)." }, { "^Import something first%.", "Önce bir şey aç." }, { "^Cleared%.", "Temizlendi." }, { "^Went back to your spot%.", "Yerine geri döndün." },
+        { "Your character isn't loaded yet", "Karakterin henüz yüklenmedi" }, { "Your character isn't loaded", "Karakterin yüklü değil" },
+        { "^Wait for the current job, or press Stop on the ID tab%.", "Şu anki işi bekle ya da ID sekmesinde Durdur'a bas." }, { "^Wait for the current job, or press Stop%.", "Şu anki işi bekle ya da Durdur'a bas." },
+        -- building
+        { "^Press Import first so there is a preview to build%.", "Önce İçe aktar'a bas ki yapılacak bir önizleme olsun." }, { "Nothing to build, it's fully transparent", "Yapılacak bir şey yok, tamamen şeffaf" }, { "Starting%.%.%.", "Başlıyor..." },
+        { "Checking how fast the build tool can go%.%.%.", "Build aletinin hızı ölçülüyor..." }, { "Checking how fast the shape tool can go%.%.%.", "Shape aletinin hızı ölçülüyor..." }, { "Checking how fast the paint tool can go%.%.%.", "Paint aletinin hızı ölçülüyor..." },
+        { "Fixing %(pass (%d+)%): ", "Düzeltiliyor (%1. tur): " }, { "Built (%d+) / (%d+)", "Yapıldı: %1 / %2" }, { ", (%d+) to retry", ", %1 tekrar denenecek" }, { ", about (%d[%dms ]*) left", ", yaklaşık %1 kaldı" },
+        { "Waiting for your character and tools%.%.%.", "Karakterin ve aletlerin bekleniyor..." }, { "^Stopped at (%d+) / (%d+)%.", "%1 / %2 blokta durdu." },
+        { "^Done: all (%d+) blocks built in (%d[%dms ]*)%. Speed report copied%.", "Bitti: %1 bloğun hepsi %2 içinde yapıldı. Hız raporu kopyalandı." }, { "^Built (%d+), failed (%d+): ", "%1 yapıldı, %2 olmadı: " },
+        { "Missing tools: ", "Eksik aletler: " }, { "No Bricks folder, this game isn't supported", "Bricks klasörü yok, bu oyun desteklenmiyor" }, { "You need the Delete tool for this", "Bunun için Delete aleti lazım" },
+        { "Too many failures in a row", "Üst üste çok fazla hata oldu" }, { "Character or tools didn't come back", "Karakter veya aletler geri gelmedi" },
+        { "block disappeared", "blok kayboldu" }, { "(%a+) tool missing", "%1 aleti yok" }, { "out of reach", "çok uzakta" }, { "server didn't resize", "sunucu boyutu değiştirmedi" }, { "server didn't paint", "sunucu boyamadı" },
+        { "server didn't place %(too far, block limit or no permission%?%)", "sunucu bloğu koymadı (çok uzak, blok sınırı veya izin yok?)" }, { "another block is in the way", "yolda başka bir blok var" }, { "block grew too far", "blok fazla büyüdü" },
+        { "changed after it was built", "yapıldıktan sonra değişti" }, { "unknown%.", "bilinmiyor." },
+        { "^Guarding your build %((%d+) repaired%)%. Press Stop or Guard to end%.", "Yapın korunuyor (%1 onarıldı). Bitirmek için Durdur veya Koru'ya bas." }, { "^Stopped guarding, (%d+) blocks were repaired%.", "Koruma bitti, %1 blok onarıldı." },
+        { "^Guard on: after Auto Build the build is watched and repaired until you press Stop%.", "Koruma açık: İnşa et bitince, Durdur'a basana kadar yapı izlenir ve onarılır." }, { "^Guard off%.", "Koruma kapalı." },
+        -- removing
+        { "^Nothing to undo%. It only removes blocks built since the script started%.", "Geri alınacak bir şey yok. Sadece script açıldıktan sonra yapılanları siler." }, { "^Delete your last build %((%d+) blocks%)%? Press Undo again%.", "Son yapın silinsin mi (%1 blok)? Tekrar Geri al'a bas." },
+        { "^Removing%.%.%.", "Siliniyor..." }, { "^Stopped, (%d+) removed%.", "Durdu, %1 blok silindi." }, { "Press Undo to continue%.", "Devam için Geri al'a bas." }, { "Removed (%d+) / (%d+)", "Silindi: %1 / %2" }, { "^Removed all (%d+) blocks%.", "%1 bloğun hepsi silindi." },
+        { "^Removed (%d+) blocks%.", "%1 blok silindi." }, { "^Removed (%d+), (%d+) wouldn't go%.", "%1 silindi, %2 silinemedi." }, { "Press Undo to retry%.", "Tekrar denemek için Geri al'a bas." }, { "Try again%.", "Tekrar dene." },
+        { "^You haven't built anything on this server yet%.", "Bu sunucuda henüz bir şey yapmadın." }, { "^Delete ALL your (%d+) blocks on this server, also ones you placed by hand%? Press again%.", "Bu sunucudaki %1 bloğunun HEPSİ silinsin mi, elle koydukların da? Tekrar bas." },
+        -- saves
+        { "Your executor can't save files", "Executor'ın dosya kaydedemiyor" }, { "Your executor can't copy to the clipboard", "Executor'ın panoya kopyalayamıyor" },
+        { "^Copied (.-) as a code of (%d+) letters%. A friend can paste it %(or a link to it%) in the ID box%.", "%1, %2 harflik bir kod olarak kopyalandı. Arkadaşın kodu (ya da linkini) ID kutusuna yapıştırabilir." },
+        { "^Delete the save (\".-\")%? Press X again%.", "%1 kaydı silinsin mi? Tekrar X'e bas." }, { "^Save deleted%.", "Kayıt silindi." }, { "^Saved (\".-\"): (%d+) blocks%.", "%1 kaydedildi: %2 blok." }, { "(%d+) odd%-shaped ones were skipped%.", "%1 garip şekilli blok atlandı." },
+        { "^Click a name to place it in front of you, or Spot for where it stood%. Spot on Last build continues it%.", "Önüne koymak için isme, eski yerine koymak için Yeri'ne bas. Last build = son yapı, Yeri ona devam eder." },
+        -- decals
+        { "^Loading your decals%.%.%.", "Decallerin yükleniyor..." }, { "^(%d+) decals%. Click one to import it%.", "%1 decal. Açmak için birine tıkla." }, { "^You don't have any decals%.", "Hiç decalin yok." },
+        { "^Can't see your inventory%. Set Inventory to Everyone in Roblox privacy settings, then Refresh%.", "Envanterin görünmüyor. Roblox gizlilik ayarlarında Envanter'i Herkes yap, sonra yenile." },
+        -- speed test
+        { "^Speed test (%d) of (%d) %(Old%): ", "Hız testi %1/%2 (Eski): " }, { "^Speed test (%d) of (%d) %(Normal%): ", "Hız testi %1/%2 (Normal): " }, { "^Speed test (%d) of (%d) %(Fast%): ", "Hız testi %1/%2 (Hızlı): " },
+        { "^Speed test stopped%.", "Hız testi durdu." }, { "There are blocks here%. Walk to an empty flat spot and try again%.", "Burada bloklar var. Boş ve düz bir yere gidip tekrar dene." },
+        { "^Fastest here: Old%.", "Burada en hızlısı: Eski." }, { "^Fastest here: Normal%.", "Burada en hızlısı: Normal." }, { "^Fastest here: Fast%.", "Burada en hızlısı: Hızlı." }, { "It's switched on now%. Report copied%.", "Şimdi o seçili. Rapor kopyalandı." },
+        { "None of the speeds worked: ", "Hiçbir hız çalışmadı: " }, { "Old (%d+%.%d)s", "Eski %1 sn" }, { "Normal (%d+%.%d)s", "Normal %1 sn" }, { "Fast (%d+%.%d)s", "Hızlı %1 sn" }, { "(%a+) failed", "%1 olmadı" },
+        { "^Builds the same 54 blocks at every speed, deletes them again and picks the fastest%.", "Aynı 54 bloğu her hızda yapar, sonra siler ve en hızlısını seçer." },
+        -- everywhere
+        { "(%d+) blocks, about (%d[%dms ]*)", "%1 blok, yaklaşık %2" }, { "(%d+) blocks", "%1 blok" }, { "(%d+)m (%d+)s%f[%W]", "%1 dk %2 sn" }, { "(%d+)s%f[%W]", "%1 sn" },
+    }
+
+    local function translate(text)
+        local word = WORDS[text]
+        if word then return word end
+        local name, value = text:match("^([%a ]+): (%w+)$")
+        if NAMES[name] then return NAMES[name] .. ": " .. (VALUES[value] or value) end
+        for _, p in PARTS do text = text:gsub(p[1], p[2]) end
+        return (text:gsub("^(%a+) hazır: ", function(w) return (WORDS[w] or w) .. " hazır: " end))
+    end
+
+    function put(o, text, property)
+        property = property or "Text"
+        shown[o] = { property, text }
+        o[property] = turkish and translate(text) or text
+        return o
+    end
+
+    function setLanguage(tr)
+        turkish = tr
+        for o, v in shown do o[v[1]] = tr and translate(v[2]) or v[2] end
+    end
 end
 
 ---------------------------------------------------------------- GUI
@@ -107,11 +210,13 @@ local order = 0
 local function nxt() order += 1 return order end
 
 local function btn(text, col, parent, half)
-    return round(new("TextButton", {
+    local b = new("TextButton", {
         Size = half and UDim2.new(0.5, -3, 1, 0) or UDim2.new(1, 0, 0, ROW),
-        BackgroundColor3 = col, BorderSizePixel = 0, Text = text, TextColor3 = Color3.new(1, 1, 1),
+        BackgroundColor3 = col, BorderSizePixel = 0, TextColor3 = Color3.new(1, 1, 1),
         Font = Enum.Font.GothamBold, TextSize = 12, LayoutOrder = nxt(),
-    }, parent), 6)
+    }, parent)
+    put(b, text)
+    return round(b, 6)
 end
 local function row()
     local f = new("Frame", { Size = UDim2.new(1, 0, 0, ROW), BackgroundTransparency = 1, LayoutOrder = nxt() }, body)
@@ -130,7 +235,7 @@ local function buttons(names, size)
 end
 
 local tabs = {}
-for _, names in { { "ID", "Text", "Shapes" }, { "Decals", "Saves" } } do
+for _, names in { { "ID", "Text", "Shapes" }, { "Decals", "Saves", "More" } } do
     for i, b in { select(2, buttons(names)) } do tabs[names[i]] = b end
 end
 
@@ -146,6 +251,7 @@ local textBox = round(new("TextBox", {
 }, body), 6)
 
 -- textColor: a Color3, a function(letterNumber) for rainbow, or "picture"
+local tabRows = {} -- rows that only some tabs show
 local colorRow, colorRow2, textColor, onColor = row(), row(), nil, nil
 local function rainbow(i) return Color3.fromHSV(i * 0.13 % 1, 0.8, 1) end
 local hexBox, pictureB
@@ -216,7 +322,7 @@ local list = scroller(190)
 new("UIGridLayout", { CellSize = UDim2.fromOffset(46, 46), CellPadding = UDim2.fromOffset(4, 4), SortOrder = Enum.SortOrder.LayoutOrder }, list)
 
 local r = row()
-local sizeRow = r
+tabRows.size = r
 local sizes = {} -- 16, 32, 64, 128 -> button
 for _, n in { 16, 32, 64, 128 } do
     sizes[n] = btn(tostring(n), PANEL, r, true)
@@ -228,15 +334,24 @@ local sizeBox = round(new("TextBox", {
     ClearTextOnFocus = true, LayoutOrder = nxt(),
 }, r), 6)
 local _, dirB, speedB = buttons({ "Direction: Flat", "Speed: Normal" }, 10)
-local lookRow, detailB, bgB = buttons({ "Detail: High", "BG: Keep" }, 10)
-local thickRow, thickB, styleB, boardB = buttons({ "Thick: 1", "Style: Normal", "Board: None" }, 10)
+local detailB, bgB
+tabRows.look, detailB, bgB = buttons({ "Detail: High", "BG: Keep" }, 10)
+local thickB, styleB, boardB
+tabRows.thick, thickB, styleB, boardB = buttons({ "Thick: 1", "Style: Normal", "Board: None" }, 10)
+local more = {} -- the buttons of the More tab
+more.test = btn("Find the fastest speed", Color3.fromRGB(60, 160, 100), body)
+more.row1, more.language, more.sound = buttons({ "Language: English", "Sound: On" }, 10)
+more.row2, more.back, more.credit = buttons({ "Go back: On", "Credit: On" }, 10)
 local importB = btn("1. Import (preview)", Color3.fromRGB(60, 160, 100), body)
 r = row()
-local buildRow = r
+tabRows.build = r
 local autoB, stopB = btn("2. Auto Build", Color3.fromRGB(200, 120, 40), r, true), btn("Stop", Color3.fromRGB(170, 60, 60), r, true)
-local moveRow, moveB, clearB, undoB, guardB = buttons({ "Move", "Clear", "Undo", "Guard" }, 10)
-local nudgeRow, rotateB, mirrorB, upB, downB = buttons({ "Rotate", "Mirror", "Up", "Down" }, 10)
-local slideRow, leftB, rightB, farB, nearB, copiesB = buttons({ "Left", "Right", "Away", "Near", "x1" }, 10)
+local moveB, clearB, undoB, guardB
+tabRows.move, moveB, clearB, undoB, guardB = buttons({ "Move", "Clear", "Undo", "Guard" }, 10)
+local rotateB, mirrorB, upB, downB
+tabRows.nudge, rotateB, mirrorB, upB, downB = buttons({ "Rotate", "Mirror", "Up", "Down" }, 10)
+local leftB, rightB, farB, nearB, copiesB
+tabRows.slide, leftB, rightB, farB, nearB, copiesB = buttons({ "Left", "Right", "Away", "Near", "x1" }, 10)
 local bar = round(new("Frame", { Size = UDim2.new(1, 0, 0, 6), BackgroundColor3 = PANEL, BorderSizePixel = 0, Visible = false, LayoutOrder = nxt() }, body), 3)
 local fill = round(new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = GOOD, BorderSizePixel = 0 }, bar), 3)
 local statusL = new("TextLabel", {
@@ -245,8 +360,12 @@ local statusL = new("TextLabel", {
     TextYAlignment = Enum.TextYAlignment.Top, LayoutOrder = nxt(),
 }, body)
 
+put(statusL, statusL.Text)
+for _, o in { idBox, textBox, saveBox } do put(o, o.PlaceholderText, "PlaceholderText") end
+
 local function st(text, col)
-    statusL.Text, statusL.TextColor3 = text, col or TEXT
+    put(statusL, text)
+    statusL.TextColor3 = col or TEXT
 end
 local function progress(text, part) -- part: 0-1, how much is done
     st(text)
@@ -263,22 +382,25 @@ local function setTab(name)
     tab = name
     for n, t in tabs do t.BackgroundColor3 = n == name and ACCENT or PANEL end
     local id, text, shapes, decals, saves = name == "ID", name == "Text", name == "Shapes", name == "Decals", name == "Saves"
+    local extra = name == "More"
     for o, visible in {
         [idBox] = id, [textBox] = text, [colorRow] = text or shapes, [colorRow2] = text or shapes, [shapeList] = shapes,
-        [refreshB] = decals, [list] = decals, [saveBox] = saves, [saveB] = saves, [saveList] = saves, [wipeB] = saves,
-        [sizeRow] = id or text or shapes, [sizeBox] = id or shapes, [dirB] = id or text, [lookRow] = id, [thickRow] = id or text, [styleB] = id, [boardB] = text,
-        [importB] = id or text, [dirB.Parent] = not decals, [buildRow] = not decals, [moveRow] = not decals, [nudgeRow] = not decals, [slideRow] = not decals,
+        [refreshB] = decals, [list] = decals, [saveBox] = saves, [saveB] = saves, [saveList] = saves, [wipeB] = saves, [more.test] = extra, [more.row1] = extra, [more.row2] = extra,
+        [tabRows.size] = id or text or shapes, [sizeBox] = id or shapes, [dirB] = id or text, [tabRows.look] = id, [tabRows.thick] = id or text, [styleB] = id, [boardB] = text,
+        [importB] = id or text, [dirB.Parent] = not decals, [tabRows.build] = not decals, [tabRows.move] = not decals and not extra, [tabRows.nudge] = not decals and not extra, [tabRows.slide] = not decals and not extra,
     } do o.Visible = visible end
     for a, b in { [dirB] = speedB, [speedB] = dirB, [thickB] = false, [styleB] = false, [boardB] = false } do -- alone in its row: use the whole row
         a.Size = (not b or b.Visible) and UDim2.new(0.5, -3, 1, 0) or UDim2.fromScale(1, 1)
     end
     for n, label in { [16] = "S", [32] = "M", [64] = "L", [128] = "XL" } do
-        sizes[n].Text = text and label or tostring(n)
+        put(sizes[n], text and label or tostring(n))
     end
     fit()
 end
 setTab("ID")
 
+local dragConn
+do
 local drag, d0, p0
 title.InputBegan:Connect(function(i)
     if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
@@ -288,12 +410,13 @@ title.InputBegan:Connect(function(i)
         end)
     end
 end)
-local dragConn = S.UserInputService.InputChanged:Connect(function(i)
+dragConn = S.UserInputService.InputChanged:Connect(function(i)
     if drag and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
         local d = i.Position - d0
         main.Position = UDim2.new(p0.X.Scale, p0.X.Offset + d.X, p0.Y.Scale, p0.Y.Offset + d.Y)
     end
 end)
+end
 
 ---------------------------------------------------------------- PNG files
 --PNG-START
@@ -2776,11 +2899,20 @@ end
 --ENGINE-END
 
 --JOBS-START
-local auto, undo, wipe, halt
+local auto, undo, wipe, halt, job, goBack, chime
 do
 local jobs = {} -- finished or stopped builds, newest last: { grid, base, mine = set of bricks }
 
-local function goBack()
+-- a short sound when something long is finished
+function chime()
+    if not C.sound then return end
+    pcall(function()
+        local s = new("Sound", { SoundId = "rbxasset://sounds/electronicpingshort.wav", Volume = 0.6 }, gui)
+        s:Play()
+        task.delay(3, function() s:Destroy() end)
+    end)
+end
+function goBack()
     local hrp = alive()
     if C.goBack and hrp and home then
         hrp.AssemblyLinearVelocity = Vector3.zero
@@ -2789,7 +2921,7 @@ local function goBack()
 end
 
 -- runs fn in the background with the progress bar on; errors end up in the status text
-local function job(fn)
+function job(fn)
     busy, stop = true, false
     -- Roblox kicks after 20 minutes without input, big builds and Guard can take longer
     local idle
@@ -2848,14 +2980,14 @@ function auto()
                 table.insert(jobs, this)
             end
             local done, failed, why = runBuild(blocks, progress, this.mine)
-            local mode = speedB.Text:gsub("Speed: ", "")
-            report = ("[BluePrint] %s: %s%s"):format(mode, report, why and ", problem: " .. why or "")
+            report = ("[BluePrint] %s: %s%s"):format(C.mode, report, why and ", problem: " .. why or "")
             print(report)
             pcall(function() setclipboard(report) end)
             if C.burst and failed == 0 then rememberServer() end
             if stop then return st(("Stopped at %d / %d. Press Auto Build to continue, or Undo to remove it."):format(done, #blocks), WARN) end
             allGood = failed == 0
             goBack()
+            chime()
             if allGood then
                 st(("Done: all %d blocks built in %s. Speed report copied."):format(done, clockText(os.clock() - began)), GOOD)
             else
@@ -2926,12 +3058,14 @@ end
 --JOBS-END
 
 ---------------------------------------------------------------- decals tab
+local loadRecent, addRecent, fetchDecals
+do
 local RECENT = "BluePrintRecent.json"
-local function loadRecent()
+function loadRecent()
     local ok, t = pcall(function() return S.HttpService:JSONDecode(readfile(RECENT)) end)
     return ok and type(t) == "table" and t or {}
 end
-local function addRecent(id)
+function addRecent(id)
     local list = { id }
     for _, v in loadRecent() do
         if v ~= id and #list < 30 then table.insert(list, v) end
@@ -2947,7 +3081,7 @@ local function getJson(url)
 end
 
 -- calls add(id, name) for each decal; returns false if Roblox wouldn't show your inventory
-local function fetchDecals(add)
+function fetchDecals(add)
     local open, cursor = false, ""
     for _ = 1, 5 do
         local d = getJson(("https://inventory.roblox.com/v2/users/%d/inventory/13?limit=100&sortOrder=Desc&cursor=%s"):format(LP.UserId, S.HttpService:UrlEncode(cursor)))
@@ -2962,6 +3096,7 @@ local function fetchDecals(add)
         for _, a in d and type(d.data) == "table" and d.data or {} do add(tonumber(a.id)) end
     end
     return open
+end
 end
 
 ---------------------------------------------------------------- import
@@ -3137,8 +3272,8 @@ function showSaves()
                 end)
             end
             add(("%s (%d)"):format(s.name, #s.list // 7), BG, 2, 68).Activated:Connect(function() open(false) end)
-            add("Spot", BG, 73, 32).Activated:Connect(function() open(true) end)
-            add("Share", BG, 108, 37).Activated:Connect(function()
+            put(add("Spot", BG, 73, 32), "Spot").Activated:Connect(function() open(true) end)
+            put(add("Share", BG, 108, 37), "Share").Activated:Connect(function()
                 guarded(function()
                     local code = toCode(s)
                     if not pcall(function() setclipboard(code) end) then error("Your executor can't copy to the clipboard", 0) end
@@ -3234,6 +3369,7 @@ for n, t in tabs do
     t.Activated:Connect(function()
         setTab(n)
         if n == "Decals" and not loaded then showDecals() end
+        if n == "More" and not busy then st("Builds the same 54 blocks at every speed, deletes them again and picks the fastest.") end
         if n == "Saves" then
             showSaves()
             st("Click a name to place it in front of you, or Spot for where it stood. Spot on Last build continues it.")
@@ -3247,9 +3383,11 @@ local SETTINGS = "BluePrintSettings.json"
 -- name, blocks at once, pause, actions per second, send resizes together. Old = how the first version built, to compare
 local speeds = { { "Safe", 3, 0.1, 40, false }, { "Normal", C.workers, C.delay, C.rate, C.burst }, { "Fast", 32, 0, 400, true }, { "Old", 4, 0, math.huge, false } }
 local speed = 2
+local turkish = false
 local function save()
     pcall(function()
-        writefile(SETTINGS, S.HttpService:JSONEncode({ size = size, speed = speed, up = upright, detail = detail, bg = dropBG, style = style, thick = thick, board = board }))
+        writefile(SETTINGS, S.HttpService:JSONEncode({ size = size, speed = speed, up = upright, detail = detail, bg = dropBG, style = style, thick = thick, board = board,
+            turkish = turkish, sound = C.sound, back = C.goBack, credit = C.announce }))
     end)
 end
 
@@ -3262,14 +3400,15 @@ end
 local function setSpeed(i)
     speed = i
     local v = speeds[i]
-    C.workers, C.delay, C.rate, C.burst, speedB.Text = v[2], v[3], v[4], v[5], "Speed: " .. v[1]
+    C.workers, C.delay, C.rate, C.burst, C.mode = v[2], v[3], v[4], v[5], v[1]
+    put(speedB, "Speed: " .. v[1])
 end
-local function setUp(v) upright, dirB.Text = v, v and "Direction: Up" or "Direction: Flat" end
-local function setDetail(i) detail, detailB.Text = i, "Detail: " .. DETAIL[i][1] end
-local function setStyle(i) style, styleB.Text = i, "Style: " .. STYLES[i][1] end
-local function setBoard(i) board, boardB.Text = i, "Board: " .. BOARDS[i][1] end
-local function setThick(n) thick, thickB.Text = n, n == 0 and "Thick: Relief" or "Thick: " .. n end
-local function setBG(v) dropBG, bgB.Text = v, v and "BG: Remove" or "BG: Keep" end
+local function setUp(v) upright = v put(dirB, v and "Direction: Up" or "Direction: Flat") end
+local function setDetail(i) detail = i put(detailB, "Detail: " .. DETAIL[i][1]) end
+local function setStyle(i) style = i put(styleB, "Style: " .. STYLES[i][1]) end
+local function setBoard(i) board = i put(boardB, "Board: " .. BOARDS[i][1]) end
+local function setThick(n) thick = n put(thickB, n == 0 and "Thick: Relief" or "Thick: " .. n) end
+local function setBG(v) dropBG = v put(bgB, v and "BG: Remove" or "BG: Keep") end
 
 local okS, saved = pcall(function() return S.HttpService:JSONDecode(readfile(SETTINGS)) end)
 if not okS or type(saved) ~= "table" then saved = {} end
@@ -3278,6 +3417,88 @@ setSpeed(speeds[saved.speed] and saved.speed or 2)
 setUp(saved.up == true)
 setDetail(DETAIL[saved.detail] and saved.detail or 2)
 setBG(saved.bg == true)
+do -- More tab
+    turkish = saved.turkish
+    if turkish == nil then -- never chosen: follow Roblox
+        pcall(function() turkish = S.LocalizationService.RobloxLocaleId:sub(1, 2) == "tr" or S.LocalizationService.SystemLocaleId:sub(1, 2) == "tr" end)
+    end
+    turkish = turkish == true
+    setLanguage(turkish)
+    more.language.Activated:Connect(function()
+        turkish = not turkish
+        setLanguage(turkish)
+        save()
+    end)
+    for key, v in { sound = { "sound", "Sound: ", more.sound }, back = { "goBack", "Go back: ", more.back }, credit = { "announce", "Credit: ", more.credit } } do
+        if saved[key] ~= nil then C[v[1]] = saved[key] == true end
+        local function label() put(v[3], v[2] .. (C[v[1]] and "On" or "Off")) end
+        label()
+        v[3].Activated:Connect(function()
+            C[v[1]] = not C[v[1]]
+            label()
+            save()
+        end)
+    end
+
+    -- builds the same small thing at every speed and keeps the fastest
+    more.test.Activated:Connect(function()
+        if busy then return st("Wait for the current job, or press Stop.", WARN) end
+        local b = groundCFrame(12, 12)
+        if not b then return st("Your character isn't loaded yet.", BAD) end
+        local g = { list = {}, W = 12, H = 1, D = 12 }
+        for cx = 0, 8, 4 do for cz = 0, 8, 4 do -- 4x4 tiles of 6 blocks, like a picture: big and small ones
+            for i, k in { { 0, 0, 3, 2 }, { 3, 0, 1, 2 }, { 0, 2, 2, 1 }, { 2, 2, 2, 2 }, { 0, 3, 1, 1 }, { 1, 3, 1, 1 } } do
+                for _, v in { cx + k[1], 0, cz + k[2], k[3], 1, k[4], ({ 0xE63232, 0xFFD732, 0x3CBE50, 0x3278FF, 0xAA46E6, 0x282828 })[i] } do table.insert(g.list, v) end
+            end
+        end end
+        local folder = workspace:FindFirstChild("Bricks")
+        for _, o in folder and folder:GetDescendants() or {} do
+            if o:IsA("BasePart") then
+                local d, half = o.Position - b.Position, o.Size / 2
+                if math.abs(d.X) < 7 + half.X and math.abs(d.Z) < 7 + half.Z and math.abs(d.Y) < 2 + half.Y then return st("There are blocks here. Walk to an empty flat spot and try again.", WARN) end
+            end
+        end
+        local before = speed
+        job(function()
+            local order, best, lines, why = { 2, 4, 2, 3 }, {}, {}, nil -- Normal first once, to find out what the server allows
+            local ok, err = pcall(function()
+                for n, i in order do
+                    setSpeed(i)
+                    local function status(text, part) progress(("Speed test %d of %d (%s): %s"):format(n, #order, speeds[i][1], text), part) end
+                    status("Starting...")
+                    local mine, began = {}, os.clock()
+                    local _, failed, reason = runBuild(savedBlocks(g, b), status, mine)
+                    local took = os.clock() - began
+                    table.insert(lines, ("[BluePrint] test %s: %s%s"):format(speeds[i][1], report, reason and ", problem: " .. reason or ""))
+                    local halted = stop
+                    stop = false -- clean up, also after Stop
+                    runRemove(mine, status)
+                    stop = halted
+                    if stop then return end
+                    if failed == 0 then best[i] = math.min(best[i] or math.huge, took) else why = reason end
+                end
+            end)
+            goBack()
+            setSpeed(before)
+            if not ok then error(err, 0) end
+            if stop then return st("Speed test stopped.", WARN) end
+            print(table.concat(lines, "\n"))
+            pcall(function() setclipboard(table.concat(lines, "\n")) end)
+            local pick
+            for _, i in { 2, 3, 4 } do -- another speed has to be clearly faster than Normal
+                if best[i] and (not pick or best[i] < best[pick] * 0.9) then pick = i end
+            end
+            if not pick then return st("None of the speeds worked: " .. (why or "unknown."), BAD) end
+            setSpeed(pick)
+            save()
+            rememberServer()
+            chime()
+            local times = {}
+            for _, i in { 4, 2, 3 } do table.insert(times, best[i] and ("%s %.1fs"):format(speeds[i][1], best[i]) or speeds[i][1] .. " failed") end
+            st(("Fastest here: %s. (%s) It's switched on now. Report copied."):format(speeds[pick][1], table.concat(times, ", ")), GOOD)
+        end)
+    end)
+end
 setStyle(STYLES[saved.style] and saved.style or 1)
 setBoard(BOARDS[saved.board] and saved.board or 1)
 setThick(type(saved.thick) == "number" and math.clamp(math.round(saved.thick), 0, 8) or 1)
@@ -3331,7 +3552,8 @@ end)
 copiesB.Activated:Connect(function()
     if busy then return end
     copies = ({ [1] = 2, [2] = 3, [3] = 5, [5] = 10 })[copies] or 1
-    copiesB.Text, copiesB.BackgroundColor3 = "x" .. copies, copies > 1 and ACCENT or PANEL
+    put(copiesB, "x" .. copies)
+    copiesB.BackgroundColor3 = copies > 1 and ACCENT or PANEL
     redraw()
 end)
 boardB.Activated:Connect(function()
