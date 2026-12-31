@@ -65,15 +65,15 @@ do
         ["1. Import (preview)"] = "1. İçe aktar (önizleme)", ["2. Auto Build"] = "2. İnşa et", Stop = "Durdur", Move = "Taşı", Clear = "Kaldır", Undo = "Geri al", Guard = "Koru",
         Rotate = "Çevir", Mirror = "Ayna", Up = "Yukarı", Down = "Aşağı", Left = "Sol", Right = "Sağ", Away = "Uzak", Near = "Yakın", Spot = "Yeri", Share = "Paylaş",
         ["Find the fastest speed"] = "En hızlı ayarı bul", ["Language: English"] = "Dil: Türkçe",
-        House = "Ev", Castle = "Kale", Snowman = "Kar adam", Mushroom = "Mantar", Rocket = "Roket", Gift = "Hediye", Smiley = "Gülen yüz", Sword = "Kılıç", Maze = "Labirent",
+        House = "Ev", Car = "Araba", Boat = "Tekne", Cake = "Pasta", Lighthouse = "Fener", Bridge = "Köprü", Cat = "Kedi", Castle = "Kale", Snowman = "Kar adam", Mushroom = "Mantar", Rocket = "Roket", Gift = "Hediye", Smiley = "Gülen yüz", Sword = "Kılıç", Maze = "Labirent",
         Ball = "Top", Dome = "Kubbe", Cube = "Küp", Pyramid = "Piramit", Tower = "Kule", Cone = "Koni", Heart = "Kalp", Star = "Yıldız", Diamond = "Elmas", Ring = "Halka",
         Arch = "Kemer", Stairs = "Merdiven", Spiral = "Sarmal", Tree = "Ağaç", Wall = "Duvar", Floor = "Zemin",
     }
     -- "Name: Value" buttons
-    local NAMES = { Direction = "Yön", Speed = "Hız", Detail = "Detay", BG = "Fon", Thick = "Kalınlık", Style = "Stil", Board = "Pano", Sound = "Ses", ["Go back"] = "Geri dön", Credit = "Sohbet" }
+    local NAMES = { Direction = "Yön", Speed = "Hız", Detail = "Detay", BG = "Fon", Thick = "Kalınlık", Style = "Stil", Board = "Pano", Letters = "Harfler", Sound = "Ses", ["Go back"] = "Geri dön", Credit = "Sohbet" }
     local VALUES = {
         Flat = "Yatay", Up = "Dik", Safe = "Güvenli", Normal = "Normal", Fast = "Hızlı", Old = "Eski", Full = "Tam", High = "Yüksek", Medium = "Orta", Low = "Düşük", Keep = "Kalsın", Remove = "Sil",
-        Relief = "Kabartma", Vivid = "Canlı", Bright = "Parlak", Dark = "Koyu", Gray = "Gri", Sepia = "Sepya", Invert = "Negatif", None = "Yok", Black = "Siyah", White = "Beyaz", Blue = "Mavi", Red = "Kırmızı", Wood = "Ahşap",
+        Relief = "Kabartma", Bold = "Kalın", Outline = "Çerçeveli", Both = "İkisi", Vivid = "Canlı", Bright = "Parlak", Dark = "Koyu", Gray = "Gri", Sepia = "Sepya", Invert = "Negatif", None = "Yok", Black = "Siyah", White = "Beyaz", Blue = "Mavi", Red = "Kırmızı", Wood = "Ahşap",
         On = "Açık", Off = "Kapalı",
     }
     -- parts of status messages, in this order. %1, %2 = what was in the brackets
@@ -251,6 +251,7 @@ local textBox = round(new("TextBox", {
 }, body), 6)
 
 -- textColor: a Color3, a function(letterNumber) for rainbow, or "picture"
+local more = {} -- the buttons of the More tab, and a few others
 local tabRows = {} -- rows that only some tabs show
 local colorRow, colorRow2, textColor, onColor = row(), row(), nil, nil
 local function rainbow(i) return Color3.fromHSV(i * 0.13 % 1, 0.8, 1) end
@@ -335,10 +336,9 @@ local sizeBox = round(new("TextBox", {
 }, r), 6)
 local _, dirB, speedB = buttons({ "Direction: Flat", "Speed: Normal" }, 10)
 local detailB, bgB
-tabRows.look, detailB, bgB = buttons({ "Detail: High", "BG: Keep" }, 10)
+tabRows.look, detailB, bgB, more.letters = buttons({ "Detail: High", "BG: Keep", "Letters: Normal" }, 10)
 local thickB, styleB, boardB
 tabRows.thick, thickB, styleB, boardB = buttons({ "Thick: 1", "Style: Normal", "Board: None" }, 10)
-local more = {} -- the buttons of the More tab
 more.test = btn("Find the fastest speed", Color3.fromRGB(60, 160, 100), body)
 more.row1, more.language, more.sound = buttons({ "Language: English", "Sound: On" }, 10)
 more.row2, more.back, more.credit = buttons({ "Go back: On", "Credit: On" }, 10)
@@ -386,10 +386,10 @@ local function setTab(name)
     for o, visible in {
         [idBox] = id, [textBox] = text, [colorRow] = text or shapes, [colorRow2] = text or shapes, [shapeList] = shapes,
         [refreshB] = decals, [list] = decals, [saveBox] = saves, [saveB] = saves, [saveList] = saves, [wipeB] = saves, [more.test] = extra, [more.row1] = extra, [more.row2] = extra,
-        [tabRows.size] = id or text or shapes, [sizeBox] = id or shapes, [dirB] = id or text, [tabRows.look] = id, [tabRows.thick] = id or text, [styleB] = id, [boardB] = text,
+        [tabRows.size] = id or text or shapes, [sizeBox] = id or shapes, [dirB] = id or text, [tabRows.look] = id or text, [detailB] = id, [bgB] = id, [more.letters] = text, [tabRows.thick] = id or text, [styleB] = id, [boardB] = text,
         [importB] = id or text, [dirB.Parent] = not decals, [tabRows.build] = not decals, [tabRows.move] = not decals and not extra, [tabRows.nudge] = not decals and not extra, [tabRows.slide] = not decals and not extra,
     } do o.Visible = visible end
-    for a, b in { [dirB] = speedB, [speedB] = dirB, [thickB] = false, [styleB] = false, [boardB] = false } do -- alone in its row: use the whole row
+    for a, b in { [dirB] = speedB, [speedB] = dirB, [thickB] = false, [styleB] = false, [boardB] = false, [detailB] = false, [bgB] = false, [more.letters] = bgB } do -- alone in its row: use the whole row
         a.Size = (not b or b.Visible) and UDim2.new(0.5, -3, 1, 0) or UDim2.fromScale(1, 1)
     end
     for n, label in { [16] = "S", [32] = "M", [64] = "L", [128] = "XL" } do
@@ -1376,7 +1376,9 @@ end
 
 -- color: a Color3, or a function that gives each letter (by number) its own
 -- returns a grid like the mesh one (or nil if there is nothing to draw) and the letters it doesn't know
-function textGrid(text, color, scale, flat)
+-- gap: empty pixels between letters
+function textGrid(text, color, scale, flat, bold, gap)
+    gap = gap or 1
     text = text:gsub("\r\n?", "\n"):gsub("<3", "♥"):gsub(":%)", "☺"):gsub(":%(", "☹")
     local lines = {}
     for raw in (text .. "\n"):gmatch("(.-)\n") do
@@ -1398,19 +1400,28 @@ function textGrid(text, color, scale, flat)
         for ch in l:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
             local g, w = glyph(ch)
             if g then
+                if bold and w > 0 and ch ~= " " then
+                    local has = {}
+                    for _, q in g do has[q[2] * 16 + q[1]] = true end
+                    for i = 1, #g do
+                        local at = g[i][2] * 16 + g[i][1]
+                        if has[at + 1] or not has[at + 2] then table.insert(g, { g[i][1] + 1, g[i][2] }) end -- holes of one pixel stay open
+                    end
+                    w += 1
+                end
                 tall = tall or ACCENT_OF[ch] ~= nil
                 if w > 0 and ch ~= " " then letter += 1 end
                 for _, p in g do table.insert(px, { x + p[1], p[2], letter }) end
-                x += w + 1
+                x += w + gap
             else
                 table.insert(unknown, ch)
             end
         end
-        table.insert(laid, { px = px, w = math.max(0, x - 1) })
-        width = math.max(width, x - 1)
+        table.insert(laid, { px = px, w = math.max(0, x - gap) })
+        width = math.max(width, x - gap)
     end
 
-    local all, top, bottom, step = {}, math.huge, -math.huge, tall and 13 or 9
+    local all, top, bottom, step = {}, math.huge, -math.huge, (tall and 12 or 8) + gap
     for i, l in laid do
         local off = (width - l.w) // 2 -- centered
         for _, p in l.px do
@@ -1448,6 +1459,7 @@ do
 local BROWN, GREEN = Color3.fromRGB(120, 80, 45), Color3.fromRGB(60, 150, 60)
 local WHITE, BLACK, RED, DARKRED = Color3.fromRGB(245, 245, 245), Color3.fromRGB(25, 25, 25), Color3.fromRGB(200, 45, 40), Color3.fromRGB(160, 30, 30)
 local ORANGE, YELLOW, STEEL, STONE = Color3.fromRGB(240, 130, 30), Color3.fromRGB(250, 205, 50), Color3.fromRGB(190, 200, 210), Color3.fromRGB(125, 125, 130)
+local PINK = Color3.fromRGB(245, 150, 185)
 local WOOD, CREAM, GLASS = Color3.fromRGB(110, 70, 40), Color3.fromRGB(235, 220, 185), Color3.fromRGB(130, 200, 240)
 SHAPES = {
     { "Ball", 1, 1, 1, function(x, y, z) return x * x + y * y + z * z <= 1 end },
@@ -1568,6 +1580,75 @@ SHAPES = {
         if y < -0.55 then return math.abs(x) < 0.2 and BROWN or nil end
         if y < -0.42 then return YELLOW end
         return math.abs(x) < math.min(0.42, (1 - y) * 1.6) and (x < 0 and WHITE or STEEL) or nil
+    end },
+    { "Car", 1, 0.4, 0.5, function(x, y, z)
+        local wx, wy = (math.abs(x) - 0.58) / 0.2, (y + 0.5) / 0.5
+        local wheel = wx * wx + wy * wy
+        if wheel <= 1 and math.abs(z) > 0.7 then return wheel < 0.2 and STEEL or BLACK end
+        if y < -0.65 or wheel <= 1.3 and math.abs(z) > 0.7 then return nil end
+        if y < 0.15 then
+            if math.abs(x) > 0.94 and y > -0.3 and math.abs(z) > 0.45 then return x > 0 and YELLOW or DARKRED end -- lights
+            return RED
+        end
+        local cx = math.abs(x + 0.1)
+        if cx > 0.62 - (y - 0.15) * 0.25 or math.abs(z) > 0.85 then return nil end
+        return (y > 0.75 or cx < 0.06) and RED or GLASS
+    end },
+    { "Boat", 1, 0.95, 0.4, function(x, y, z, _, _, _, W, _, D)
+        if y < -0.55 then
+            local long = 0.98 + (y + 0.55) * 0.5
+            local a = x / long
+            if a * a > 1 or math.abs(z) > (1 - a * a) ^ 0.5 * (0.95 + (y + 0.55) * 0.6) then return nil end
+            return y > -0.68 and WHITE or BROWN
+        end
+        if math.abs(z) > 1.5 / D then return nil end
+        if math.abs(x) < 1.5 / W then return WOOD end -- mast
+        if y < -0.38 or y > 0.92 then return nil end
+        local wide = (0.92 - y) / 1.3
+        return x > 0 and (x <= wide * 0.85 and WHITE) or x < 0 and (-x <= wide * 0.6 and RED) or nil
+    end },
+    { "Cake", 1, 0.85, 1, function(x, y, z, _, _, _, W)
+        local r, a = math.sqrt(x * x + z * z), math.atan2(z, x)
+        if y < 0.35 then
+            local low = y < -0.3
+            local top, wide = low and -0.3 or 0.35, low and 1 or 0.65
+            return r <= wide and (y > top - 0.22 - math.sin(a * (low and 9 or 6)) * 0.1 and WHITE or PINK) or nil
+        end
+        if math.max(math.abs(math.abs(x) - 0.3), math.abs(math.abs(z) - 0.3)) < 1.1 / W then return y < 0.75 and GLASS or ORANGE end -- candles
+        return r < 0.16 and y < 0.6 and RED or nil -- cherry
+    end },
+    { "Lighthouse", 0.5, 1, 0.5, function(x, y, z)
+        local r = math.sqrt(x * x + z * z)
+        if y < -0.86 then return r <= 1 and STONE or nil end
+        if y < 0.5 then
+            if r > 0.72 - (y + 0.86) * 0.18 then return nil end
+            if z > 0 and math.abs(x) < 0.17 and y < -0.6 then return WOOD end
+            return math.floor((y + 0.86) / 0.272) % 2 == 0 and WHITE or RED
+        end
+        if y < 0.58 then return r <= 0.7 and BLACK or nil end
+        if y < 0.78 then return r <= 0.38 and YELLOW or nil end
+        return r <= 0.55 * (1 - y) / 0.22 + 0.05 and RED or nil
+    end },
+    { "Bridge", 1, 0.35, 0.3, function(x, y, z, _, _, _, _, H, D)
+        local top = 0.62 * (1 - x * x) - 0.3
+        if y > top then return y <= top + 2.5 / H and math.abs(z) > 1 - 2.1 / D and WOOD or nil end
+        return (x / 0.62) ^ 2 + ((y + 1) / 0.95) ^ 2 > 1 and STONE or nil
+    end },
+    { "Cat", 0.6, 1, 0.75, function(x, y, z)
+        local function ball(cy, cz, rx, ry, rz) return (x / rx) ^ 2 + ((y - cy) / ry) ^ 2 + ((z - cz) / rz) ^ 2 <= 1 end
+        local side = math.abs(x)
+        if y > 0.45 and math.abs(z - 0.15) < 0.2 and math.abs(side - 0.52) < (1.05 - y) * 0.55 then return ORANGE end -- ears
+        if ball(0.28, 0.15, 0.85, 0.42, 0.62) then
+            if z > 0.3 then
+                if (side - 0.38) ^ 2 * 40 + (y - 0.36) ^ 2 * 90 < 1 then return BLACK end
+                if side < 0.14 and y > 0.12 and y < 0.24 then return PINK end
+                if side < 0.42 and y < 0.18 then return WHITE end
+            end
+            return ORANGE
+        end
+        if y < -0.82 and side > 0.2 and side < 0.75 and z > 0 and z < 0.95 then return WHITE end -- paws
+        if ball(-0.5, -0.1, 0.85, 0.62, 0.72) then return z > 0.2 and side < 0.4 and WHITE or ORANGE end
+        return side < 0.18 and (z + 0.75) ^ 2 * 14 + (y + 0.45) ^ 2 * 3.5 < 1 and ORANGE or nil -- tail
     end },
     -- a new one every time. "make" gets the size and returns inside()
     { "Maze", 1, 0.25, 1, make = function(W, _, D)
@@ -1863,6 +1944,7 @@ local thick = 1 -- studs, for pictures and text. 0 = relief
 -- a board behind (between) the letters, one stud bigger on every side
 local BOARDS = { { "None" }, { "Black", Color3.fromRGB(25, 25, 25) }, { "White", Color3.fromRGB(245, 245, 245) }, { "Blue", Color3.fromRGB(30, 70, 170) }, { "Red", Color3.fromRGB(170, 35, 35) }, { "Wood", Color3.fromRGB(125, 85, 50) } }
 local board = 1
+local addOutline
 local function addBoard(g, color)
     local up = g.D == 1
     local rows = (up and g.H or g.D) + 2
@@ -1876,6 +1958,40 @@ local function addBoard(g, color)
             local inside = x > 0 and x <= g.W and r > 0 and r < rows - 1
             out[r * out.W + x + 1] = inside and g[(r - 1) * g.W + x] or color
         end
+    end
+    return out
+end
+
+-- a black line around the letters (white if the letters are dark)
+function addOutline(g, wide)
+    local up = g.D == 1
+    local rows, light, count = up and g.H or g.D, 0, 0
+    for k, c in g do
+        if type(k) == "number" then
+            light += c.R * 0.3 + c.G * 0.59 + c.B * 0.11
+            count += 1
+        end
+    end
+    local color = light / count > 0.3 and Color3.fromRGB(20, 20, 20) or Color3.fromRGB(245, 245, 245)
+    local W, H = g.W + wide * 2, rows + wide * 2
+    local out = table.clone(g)
+    for k in g do
+        if type(k) == "number" then out[k] = nil end
+    end
+    out.W, out.H, out.D, out.n = W, up and H or 1, up and 1 or H, 0
+    for k, c in g do
+        if type(k) == "number" then
+            local x, r = (k - 1) % g.W + wide, (k - 1) // g.W + wide
+            for a = x - wide, x + wide do
+                for b = r - wide, r + wide do
+                    local i = b * W + a + 1
+                    if not out[i] then out[i], out.n = color, out.n + 1 end
+                end
+            end
+        end
+    end
+    for k, c in g do
+        if type(k) == "number" then out[((k - 1) // g.W + wide) * W + (k - 1) % g.W + wide + 1] = c end
     end
     return out
 end
@@ -3207,9 +3323,10 @@ end
 -- at: where to put it, nil for in front of you
 function importText(at)
     guarded(function()
-        local g, unknown = textGrid(textBox.Text, textColor == "picture" and Color3.new(1, 1, 1) or textColor, math.max(1, size // 16), not upright)
+        local g, unknown = textGrid(textBox.Text, textColor == "picture" and Color3.new(1, 1, 1) or textColor, math.max(1, size // 16), not upright, C.bold, C.outline and size < 32 and 2 or 1)
         if not g then return st("Type some text first.", BAD) end
         if textColor == "picture" then g = wrap(g) end
+        if C.outline then g = addOutline(g, math.max(1, size // 64)) end
         if BOARDS[board][2] then g = addBoard(g, BOARDS[board][2]) end
         local info = showGrid(g, size, at)
         local skipped = #unknown > 0 and " Skipped: " .. table.concat(unknown, " ") .. "." or ""
@@ -3387,7 +3504,7 @@ local turkish = false
 local function save()
     pcall(function()
         writefile(SETTINGS, S.HttpService:JSONEncode({ size = size, speed = speed, up = upright, detail = detail, bg = dropBG, style = style, thick = thick, board = board,
-            turkish = turkish, sound = C.sound, back = C.goBack, credit = C.announce }))
+            bold = C.bold, outline = C.outline, turkish = turkish, sound = C.sound, back = C.goBack, credit = C.announce }))
     end)
 end
 
@@ -3407,6 +3524,10 @@ local function setUp(v) upright = v put(dirB, v and "Direction: Up" or "Directio
 local function setDetail(i) detail = i put(detailB, "Detail: " .. DETAIL[i][1]) end
 local function setStyle(i) style = i put(styleB, "Style: " .. STYLES[i][1]) end
 local function setBoard(i) board = i put(boardB, "Board: " .. BOARDS[i][1]) end
+local function setLetters(bold, outline)
+    C.bold, C.outline = bold, outline
+    put(more.letters, "Letters: " .. (bold and outline and "Both" or bold and "Bold" or outline and "Outline" or "Normal"))
+end
 local function setThick(n) thick = n put(thickB, n == 0 and "Thick: Relief" or "Thick: " .. n) end
 local function setBG(v) dropBG = v put(bgB, v and "BG: Remove" or "BG: Keep") end
 
@@ -3501,6 +3622,7 @@ do -- More tab
 end
 setStyle(STYLES[saved.style] and saved.style or 1)
 setBoard(BOARDS[saved.board] and saved.board or 1)
+setLetters(saved.bold == true, saved.outline == true)
 setThick(type(saved.thick) == "number" and math.clamp(math.round(saved.thick), 0, 8) or 1)
 
 for n, b in sizes do
@@ -3559,6 +3681,13 @@ end)
 boardB.Activated:Connect(function()
     if busy then return end
     setBoard(board % #BOARDS + 1)
+    save()
+    if model and lastGrid and lastGrid.text then importText(lastBase) end
+end)
+more.letters.Activated:Connect(function() -- normal, bold, outline, both
+    if busy then return end
+    local n = ((C.bold and 1 or 0) + (C.outline and 2 or 0) + 1) % 4
+    setLetters(n % 2 == 1, n >= 2)
     save()
     if model and lastGrid and lastGrid.text then importText(lastBase) end
 end)

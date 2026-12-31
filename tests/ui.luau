@@ -734,6 +734,31 @@ test("language is remembered", { locale = "tr-tr", files = files }, function(W, 
     ok("stays English", ui.auto.Text == "2. Auto Build")
 end)
 
+test("bold and outlined letters", { files = {} }, function(W, ui)
+    W.press(ui.tabs.Text)
+    ui.text.Text = "Hm\n1"
+    W.press(ui.import)
+    ok("letters button only for text", ui.more.letters.Visible and not ui.detail.Visible and not ui.bg.Visible)
+    local n = {}
+    for i, name in { "Normal", "Bold", "Outline", "Both" } do
+        ok("letters " .. name, ui.more.letters.Text == "Letters: " .. name, ui.more.letters.Text)
+        local g = W.api.state().grid
+        n[i] = cellsOf(g)
+        ok("counted " .. name, g.n == n[i], `{g.n} {n[i]}`)
+        W.press(ui.more.letters)
+    end
+    ok("more and more studs", n[1] < n[2] and n[2] < n[3] and n[3] < n[4], table.concat(n, " "))
+    W.press(ui.more.letters) W.press(ui.more.letters) W.press(ui.board) W.press(ui.dir) -- outline + board, standing
+    W.press(ui.import)
+    local s = W.press(ui.auto)
+    local wrong, extra = W.built()
+    ok("built with outline and board", s:find("^Done") and wrong == 0 and extra == 0, `{s} {wrong} {extra}`)
+    ui.text.Text = " " -- nothing to draw
+    ok("empty text", W.press(ui.import) == "Type some text first.")
+    W.press(ui.tabs.ID)
+    ok("gone on the ID tab", not ui.more.letters.Visible and ui.detail.Visible and ui.bg.Visible and ui.detail.Size.X.Scale == .5)
+end)
+
 test("small screen, arrows, hide key", { screen = 330 }, function(W, ui)
     ok("shrinks", ui.scale.Scale < .85 and ui.main.Size.Y.Offset * ui.scale.Scale <= 330, `{ui.scale.Scale} {ui.main.Size}`)
     for name, t in ui.tabs do

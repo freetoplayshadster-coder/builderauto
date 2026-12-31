@@ -26,6 +26,7 @@ You need the Build, Shape and Paint tools. Delete is needed for Undo and for fix
 | BG | Remove cuts out a plain background |
 | Thick | Pictures and text 1, 2, 4 or 8 studs thick. Relief = bright parts of a picture stick out further, like a 3D landscape |
 | Board | A colored board behind text |
+| Letters | Normal, bold, outlined, or both |
 | Style | Changes the colors: Vivid, Bright, Dark, Gray, Sepia, Invert |
 | Left, Right, Away, Near, Up, Down, Rotate | Move the preview one stud, or turn it |
 | Colors | For text and shapes: click one, type a code like `#ff8800`, or **My picture** to put the last imported picture on it |
