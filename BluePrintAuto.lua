@@ -65,7 +65,7 @@ do
         ["1. Import (preview)"] = "1. İçe aktar (önizleme)", ["2. Auto Build"] = "2. İnşa et", Stop = "Durdur", Move = "Taşı", Clear = "Kaldır", Undo = "Geri al", Guard = "Koru",
         Rotate = "Çevir", Mirror = "Ayna", Up = "Yukarı", Down = "Aşağı", Left = "Sol", Right = "Sağ", Away = "Uzak", Near = "Yakın", Spot = "Yeri", Share = "Paylaş",
         ["Find the fastest speed"] = "En hızlı ayarı bul", ["Language: English"] = "Dil: Türkçe",
-        House = "Ev", Car = "Araba", Boat = "Tekne", Cake = "Pasta", Lighthouse = "Fener", Bridge = "Köprü", Cat = "Kedi", Castle = "Kale", Snowman = "Kar adam", Mushroom = "Mantar", Rocket = "Roket", Gift = "Hediye", Smiley = "Gülen yüz", Sword = "Kılıç", Maze = "Labirent",
+        House = "Ev", Car = "Araba", Boat = "Tekne", Cake = "Pasta", Lighthouse = "Fener", Bridge = "Köprü", Cat = "Kedi", Robot = "Robot", Plane = "Uçak", Flower = "Çiçek", Crown = "Taç", Throne = "Taht", Castle = "Kale", Snowman = "Kar adam", Mushroom = "Mantar", Rocket = "Roket", Gift = "Hediye", Smiley = "Gülen yüz", Sword = "Kılıç", Maze = "Labirent",
         Ball = "Top", Dome = "Kubbe", Cube = "Küp", Pyramid = "Piramit", Tower = "Kule", Cone = "Koni", Heart = "Kalp", Star = "Yıldız", Diamond = "Elmas", Ring = "Halka",
         Arch = "Kemer", Stairs = "Merdiven", Spiral = "Sarmal", Tree = "Ağaç", Wall = "Duvar", Floor = "Zemin",
     }
@@ -1692,6 +1692,73 @@ SHAPES = {
         if ball(-0.5, -0.1, 0.85, 0.62, 0.72) then return z > 0.2 and side < 0.4 and WHITE or ORANGE end
         return side < 0.18 and (z + 0.75) ^ 2 * 14 + (y + 0.45) ^ 2 * 3.5 < 1 and ORANGE or nil -- tail
     end },
+    { "Robot", 0.6, 1, 0.45, function(x, y, z)
+        local side = math.abs(x)
+        if y > 0.86 then return side < 0.09 and math.abs(z) < 0.2 and (y > 0.93 and YELLOW or STEEL) or nil end -- antenna
+        if y > 0.4 then
+            if side > 0.55 or math.abs(z) > 0.8 then return side < 0.68 and math.abs(y - 0.62) < 0.09 and math.abs(z) < 0.3 and STEEL or nil end
+            if z > 0.55 then
+                if math.abs(side - 0.26) < 0.13 and math.abs(y - 0.68) < 0.07 then return GLASS end
+                if side < 0.33 and math.abs(y - 0.5) < 0.035 then return BLACK end
+            end
+            return RED
+        end
+        if y > 0.33 then return side < 0.22 and math.abs(z) < 0.4 and STEEL or nil end -- neck
+        if y > -0.35 then
+            if side > 0.72 then return math.abs(z) < 0.45 and (y < -0.22 and STEEL or RED) or nil end -- arms
+            if side > 0.64 then return y > 0.12 and math.abs(z) < 0.4 and STEEL or nil end
+            if z > 0.7 and side < 0.36 and y > -0.12 and y < 0.2 then return side < 0.12 and y > 0 and YELLOW or BLACK end
+            return RED
+        end
+        if side < 0.12 or side > 0.55 then return nil end
+        return y < -0.85 and RED or math.abs(z) < 0.55 and STEEL or nil -- feet and legs
+    end },
+    { "Plane", 1, 0.35, 0.95, function(x, y, z, _, _, _, W)
+        local side = math.abs(x)
+        -- flies towards you: nose at z = 1
+        local wide = z > 0.6 and 0.16 * math.sqrt(math.max(0, 1 - ((z - 0.6) / 0.4) ^ 2)) or z < -0.4 and 0.16 * (1 + (z + 0.4) * 0.9) or 0.16
+        local r = (x / wide) ^ 2 + ((y + 0.35) / (wide * 3)) ^ 2
+        if wide > 0.01 and r <= 1 then
+            if z > 0.55 and z < 0.75 and y > -0.2 then return GLASS end
+            return side > wide * 0.75 and math.abs(y + 0.3) < 0.1 and z < 0.5 and z > -0.5 and (z * 10) % 2 < 1 and GLASS or WHITE
+        end
+        if math.abs(y + 0.45) < 0.1 and z < 0.32 - side * 0.5 and z > -0.05 - side * 0.35 then return RED end -- wings
+        if (side - 0.45) ^ 2 * 180 + ((y + 0.72) / 0.26) ^ 2 < 1 and z > -0.08 and z < 0.3 then return STEEL end -- engines
+        if z < -0.72 and side < 0.4 and math.abs(y + 0.2) < 0.1 and z > -0.98 then return RED end
+        return side < math.max(0.035, 1.1 / W) and y > -0.2 and z < -0.62 - (y + 0.2) * 0.12 and RED or nil -- tail
+    end },
+    { "Flower", 0.8, 1, 0.3, function(x, y, z)
+        local cy = (y - 0.42) / 0.8
+        local r, a = math.sqrt(x * x + cy * cy), math.atan2(x, cy)
+        if r < 0.24 and math.abs(z) < 0.95 then return YELLOW end
+        if r <= 0.44 + 0.28 * math.abs(math.cos(a * 3)) and math.abs(z) < 0.6 then return PINK end
+        if y > 0.1 then return nil end
+        if math.abs(x) < 0.07 and math.abs(z) < 0.35 then return GREEN end
+        local lx, ly = (math.abs(x) - 0.33) / 0.3, (y + 0.55 - math.abs(x) * 0.45) / 0.11
+        return lx * lx + ly * ly <= 1 and math.abs(z) < 0.35 and GREEN or nil -- leaves
+    end },
+    { "Crown", 1, 0.6, 1, function(x, y, z, _, _, _, W)
+        local r, a = math.sqrt(x * x + z * z), math.atan2(x, z)
+        if r > 1 or r < 1 - math.max(0.14, 4.2 / W) then return nil end
+        local point = math.abs((a / math.pi * 4 + 0.5) % 1 - 0.5) * 2 -- 0 = at one of the 8 points
+        if y > 0.86 - point * 1.05 then return nil end
+        if y > 0.62 then return WHITE end
+        if y < -0.8 or math.abs(y + 0.2) < 0.06 then return ORANGE end
+        return ((point * 0.39) / 0.13) ^ 2 + ((y + 0.5) / 0.2) ^ 2 <= 1 and RED or YELLOW -- gems
+    end },
+    { "Throne", 0.6, 1, 0.6, function(x, y, z)
+        local side = math.abs(x)
+        if y < -0.88 then return STONE end
+        if z < -0.6 then -- back
+            if side > 0.72 then return y < 0.75 and YELLOW or side > 0.76 and y < 0.95 and RED or nil end
+            local top = 0.62 + 0.3 * math.sqrt(1 - (side / 0.75) ^ 2)
+            if y > top then return nil end
+            return (y > top - 0.12 or side > 0.6) and YELLOW or RED
+        end
+        if z > 0.85 then return nil end
+        if y < -0.32 then return side < 0.72 and y > -0.45 and RED or YELLOW end
+        return side > 0.72 and y < -0.05 and (y > -0.14 or z > 0.65) and YELLOW or nil -- arm rests
+    end },
     -- a new one every time. "make" gets the size and returns inside()
     { "Maze", 1, 0.25, 1, make = function(W, _, D)
         local cols, rows = math.max(2, (W - 1) // 5), math.max(2, (D - 1) // 5) -- paths are 4 studs wide, so you fit through
@@ -1727,7 +1794,7 @@ SHAPES = {
 }
 
 -- the part of a ready-made build that gets the color you choose. White = its own colors
-local MAIN = { House = RED, Castle = RED, Mushroom = RED, Rocket = RED, Gift = RED, Car = RED, Boat = RED, Lighthouse = RED, Smiley = YELLOW, Cake = PINK, Cat = ORANGE }
+local MAIN = { House = RED, Castle = RED, Mushroom = RED, Rocket = RED, Gift = RED, Car = RED, Boat = RED, Lighthouse = RED, Smiley = YELLOW, Cake = PINK, Cat = ORANGE, Robot = RED, Plane = RED, Flower = PINK, Crown = YELLOW, Throne = RED }
 
 -- all = every filled cell. Only the outside is built: the inside can't be seen and would only cost time
 local function shell(all, W, H, D, colorOf)
