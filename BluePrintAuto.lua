@@ -2239,11 +2239,13 @@ end
 report = "" -- how the last build went, for finding out why it was slow
 -- what this server turned out to need, kept for the next build: seconds between two uses of a tool (0 = no limit),
 -- gap = between two resizes of the same block, tests = how often each tool was tested
--- single = resizes only work one by one
-learned = { zone = nil, build = 0, shape = 0, brush = 0, gap = 0, single = false, tests = { build = 0, shape = 0, brush = 0 } }
+-- single = resizes only work one by one, rate = actions per second of all tools together (nil = no limit found),
+-- near = things close by that got lost since the script started, base = the limits as they were measured, floor = going faster than this was tried and didn't work
+learned = { zone = nil, rate = nil, near = { build = 0, shape = 0, block = 0 }, build = 0, shape = 0, brush = 0, gap = 0, single = false, base = { build = 0, shape = 0, brush = 0 }, floor = { build = 0, shape = 0, brush = 0 },
+    tests = { build = 0, shape = 0, brush = 0 } }
 
 -- kept in a file per game for a day, so the first build of a new session doesn't have to find it all out again
-local LEARNED = "BluePrintLearned.json"
+local LEARNED = "BluePrintServers.json" -- not the first name: old files can hold limits that were measured wrong
 local function learnedFile()
     local ok, t = pcall(function() return S.HttpService:JSONDecode(readfile(LEARNED)) end)
     return ok and type(t) == "table" and t or {}
@@ -2264,17 +2266,20 @@ pcall(function()
     local v = learnedFile()[tostring(game.PlaceId)]
     if type(v) ~= "table" or os.time() - v.time > 86400 then return end
     local function num(n, low, high) return type(n) == "number" and n >= low and n <= high and n or nil end
-    learned.zone, learned.single = num(v.zone, 4, 64), v.single == true
+    learned.zone, learned.single, learned.rate = num(v.zone, 4, 64), v.single == true, num(v.rate, 5, C.rate)
     learned.gap = num(v.gap, 0, 1) or 0
     for _, name in { "build", "shape", "brush" } do
         learned[name] = num(v[name], 0, 1) or 0
+        learned.base[name] = type(v.base) == "table" and num(v.base[name], 0, 1) or learned[name]
+        learned.floor[name] = type(v.floor) == "table" and num(v.floor[name], 0, 1) or 0
         learned.tests[name] = num(v.tests[name], 0, 2) or 0
     end
 end)
 local TRY = { 0, 0.02, 0.035, 0.05, 0.07, 0.1, 0.13, 0.18, 0.25, 0.35, 0.5 }
 
 -- every tool gets its own pace (0-1): up while the server keeps up, down when it ignores that tool.
--- all: shared by the tools, so together they never send more than C.rate actions per second
+-- all: shared by the tools, so together they never send more than all.rate actions per second.
+-- all.limited: the server limits the tools together, so that rate goes up and down instead of the pace of one tool
 -- name: its limit in `learned`
 local function newPacer(all, name)
     local lastDrop, lastGood, lastUse, slot, trouble, roof = 0, 0, 0, 0, 0, 1 -- roof: the pace that was too fast last time
@@ -2283,12 +2288,20 @@ local function newPacer(all, name)
         local now = os.clock()
         -- quickly back to what worked before, then carefully further
         p.pace = math.min(1, p.pace + math.min(now - lastGood, 0.5) * ((lastDrop == 0 or p.pace < roof * 0.8) and 0.15 or 0.03))
+        if all.limited then
+            all.rate = math.min(C.rate, all.rate + math.min(now - all.good, 0.5) * 1.5)
+            all.good = now
+        end
         lastGood, trouble = now, trouble * 0.9
     end
     function p.bad(part) -- part: how much of it was lost (0-1)
         trouble = trouble * 0.9 + 0.1 * (part or 1)
         -- one lost action now and then is normal, several close together means we are too fast
         if not C.burst or trouble < 0.3 or os.clock() - lastDrop < 1 then return end
+        if all.limited then
+            if os.clock() - all.drop > 1 then all.drop, all.rate = os.clock(), math.max(5, all.rate * 0.85) end
+            return
+        end
         lastDrop, roof, p.pace = os.clock(), p.pace, math.max(0.02, p.pace * 0.6)
     end
     -- waits for this action's turn
@@ -2297,7 +2310,7 @@ local function newPacer(all, name)
         local every = 1 / (C.rate * p.pace)
         local least = name and C.burst and learned[name] or 0
         if least > 0 then slot = math.max(slot + math.max(every, least), now) else slot = math.max(slot, now - 0.05) + every end
-        all.slot = math.max(all.slot, now - 0.05) + 1 / C.rate
+        all.slot = math.max(all.slot, now - 0.05) + 1 / all.rate
         local at = math.max(slot, all.slot)
         if at > now then task.wait(at - now) end
         -- waits end on a frame, so two uses can still come out too close together
@@ -2310,10 +2323,14 @@ end
 
 -- one zone at a time, bottom first, snaking back and forth: every block being worked on is in reach
 local function zonesOf(todo, zone)
-    local zones, list = {}, {}
+    local zones, list, from = {}, {}, Vector3.new(math.huge, math.huge, math.huge)
+    for _, k in todo do -- counted from the corner of the build, so it takes as few zones as possible
+        local p = k.corner
+        from = Vector3.new(math.min(from.X, p.X), math.min(from.Y, p.Y), math.min(from.Z, p.Z))
+    end
     for _, k in todo do
         local p = k.corner
-        local zx, zy, zz = p.X // zone, p.Y // C.minZone, p.Z // zone
+        local zx, zy, zz = (p.X - from.X) // zone, (p.Y - from.Y) // C.minZone, (p.Z - from.Z) // zone
         local id = zx .. "," .. zy .. "," .. zz
         local z = zones[id]
         if not z then
@@ -2409,7 +2426,7 @@ function runBuild(blocks, onStatus, mine)
         table.insert(conns, bricks.DescendantAdded:Connect(add))
         for _, o in bricks:GetDescendants() do add(o) end
 
-        local all = { slot = 0 }
+        local all = { slot = 0, rate = C.burst and learned.rate or C.rate, limited = C.burst and learned.rate ~= nil, good = 0, drop = 0 }
         local build, shape, brush = newPacer(all, "build"), newPacer(all, "shape"), newPacer(all, "brush") -- Build, Shape and Paint tool
 
         local function tooBig(brick, want)
@@ -2419,18 +2436,17 @@ function runBuild(blocks, onStatus, mine)
 
         local FACES = { { "X", Enum.NormalId.Right }, { "Y", Enum.NormalId.Top }, { "Z", Enum.NormalId.Back } }
         local burstOn = C.burst and not learned.single
-        local measured = { build = learned.build, shape = learned.shape, brush = learned.brush }
         local suspect = { build = 0, shape = 0, brush = 0 } -- actions a tool ignored since its last test
         -- every success takes a little suspicion away, so a few lost messages (bad connection) don't count as "too fast"
         for name, p in { build = build, shape = shape, brush = brush } do
             local good = p.good
-            p.good = function()
-                suspect[name] = math.max(0, suspect[name] - 0.2)
+            p.good = function(slow) -- slow: it had all the time, so it says nothing about speed
+                if not slow then suspect[name] = math.max(0, suspect[name] - 0.2) end
                 good()
             end
         end
-        local zone, shrink, farBad = C.burst and learned.zone or C.burst and C.zone or C.minZone, false, 0
-        local stats = { sent = 0, answers = 0, wait = 0, partial = 0, failed = 0 }
+        local zone, shrink, farBad = C.burst and learned.zone or C.burst and C.zone or C.minZone, false, { build = 0, shape = 0, block = 0 }
+        local stats = { sent = 0, answers = 0, wait = 0, partial = 0, failed = 0, lost = 0 }
 
         -- how long to wait for an answer: measured, so a lost action doesn't cost seconds
         local rtt
@@ -2449,6 +2465,26 @@ function runBuild(blocks, onStatus, mine)
             return C.burst and rtt and stats.answers > 5 and math.clamp(rtt * times, least, long) or long
         end
 
+        -- how many actions worked and how many got lost, per second
+        local tally = {}
+        local function note(good, lost)
+            local t = tally[os.clock() // 1] or { 0, 0 }
+            t[1] += good
+            t[2] += lost
+            stats.lost += lost
+            local trial = all.trial
+            if trial then -- does it help to go slower? If not, messages just get lost on the way here
+                trial.good, trial.lost = trial.good + good, trial.lost + lost
+                if trial.good + trial.lost >= 100 then
+                    all.trial = nil
+                    if trial.lost / (trial.good + trial.lost) > trial.before * 0.5 then all.limited, all.rate, all.useless, learned.rate = false, C.rate, true, nil end
+                end
+            end
+            tally[os.clock() // 1] = t
+        end
+
+        local hold = false -- true: put unfinished blocks back, something has to be measured first
+        local nearBad = learned.near
         local reached = 0 -- the farthest that something was built from: within that, distance can't be the problem
         local function distance(block, z)
             local br = brickOf(block)
@@ -2457,12 +2493,22 @@ function runBuild(blocks, onStatus, mine)
         end
         -- something far away was ignored: probably out of reach, so use small zones from now on
         -- z: the zone it was built from. Returns true when distance is the likely reason
-        local function ignored(block, z)
+        -- kind: what was ignored
+        local function ignored(block, z, kind)
             if z.size > zone then return true end -- the zones just got smaller, it's done again from closer by
             local far = distance(block, z)
-            if z.size <= C.minZone or far <= math.max(C.minZone * 0.6, reached + 0.1) then return false end
-            farBad += 1
-            if farBad >= 2 and zone > C.minZone then zone, learned.zone, shrink = C.minZone, C.minZone, true end
+            if z.size <= C.minZone or far <= math.max(C.minZone * 0.6, reached + 0.1) then
+                nearBad[kind] += 1
+                return false
+            end
+            farBad[kind] += 1
+            -- when things close by get lost too, it takes more to blame the distance
+            local near = nearBad[kind] + (kind == "block" and nearBad.build or 0)
+            if farBad[kind] >= 2 + near * 2 and zone > C.minZone then
+                zone = math.clamp(math.floor(reached * 1.3 / 2) * 2, C.minZone, zone - 2) -- as big as what did work allows
+                learned.zone, shrink = zone, true
+                farBad[kind] = 0
+            end
             return true
         end
 
@@ -2514,6 +2560,7 @@ function runBuild(blocks, onStatus, mine)
                 local misses = 0
                 while true do
                     if stop then return false, "stopped" end
+                    if hold then return false, "hold" end
                     local brick = brickOf(block)
                     if not brick then return false, "block disappeared" end
                     local before = brick.Size[axis]
@@ -2532,10 +2579,12 @@ function runBuild(blocks, onStatus, mine)
                         return l and l.Size[axis] > before + 0.5
                     end, patience(10, 0.8)) then
                         misses = 0
-                        shape.good()
+                        note(1, 0)
+                        shape.good(true)
                     else
                         if stop then return false, "stopped" end
-                        if ignored(block, z) then return false, "out of reach" end
+                        if ignored(block, z, "shape") then return false, "out of reach" end
+                        note(0, 1)
                         shape.bad()
                         misses += 1
                         suspect.shape += 1
@@ -2566,6 +2615,7 @@ function runBuild(blocks, onStatus, mine)
 
         local function paint(block)
             for try = 1, 3 do
+                if hold then return false, "hold" end
                 local brick = brickOf(block)
                 if not brick then return false, "block disappeared" end
                 if not painted[brick] or try > 1 then
@@ -2573,10 +2623,12 @@ function runBuild(blocks, onStatus, mine)
                     if not sent then return false, why end
                 end
                 if waitFor(function() return colorOk(block) end, math.min(patience(10, 1), 1.5 + lag() * 4)) then
+                    note(1, 0)
                     brush.good()
                     return true
                 end
                 if not stop then
+                    note(0, 1)
                     brush.bad()
                     suspect.brush += 1
                 end
@@ -2596,6 +2648,7 @@ function runBuild(blocks, onStatus, mine)
         local function place(block, quick, sent, z)
             for try = 1, 2 do
                 if brickOf(block) then break end
+                if hold then return false, "hold" end
                 if not build.turn() then return false, "stopped" end
                 local ev = getTool("Build")
                 if not ev then return false, "Build tool missing" end
@@ -2605,11 +2658,13 @@ function runBuild(blocks, onStatus, mine)
                 local since = os.clock()
                 if waitFor(function() return brickOf(block) ~= nil end, patience(6, 0.6)) then
                     answered(since)
+                    note(1, 0)
                     build.good()
                     reached = math.max(reached, distance(block, z))
                 else
-                    local far = not stop and ignored(block, z)
+                    local far = not stop and ignored(block, z, "build")
                     if not stop and not far then
+                        note(0, 1)
                         build.bad()
                         suspect.build += 1
                     end
@@ -2623,11 +2678,13 @@ function runBuild(blocks, onStatus, mine)
             if not tooBig(brick, block.size) then
                 if quick and (burstOn or C.burst and sizeLeft(block) == 0) then
                     for try = 1, 2 do
+                        if hold then return false, "hold" end
                         local wanted = sizeLeft(block)
                         sendGrow(block)
                         if not painted[brick] then sendPaint(block) end -- no need to wait for the resizes
                         if try == 1 then sent() end
                         local left = waitGrow(block)
+                        note(wanted - left, 0)
                         if left == 0 then
                             shape.good()
                             reached = math.max(reached, distance(block, z))
@@ -2636,8 +2693,9 @@ function runBuild(blocks, onStatus, mine)
                         -- the server skipped some, find out why
                         stats.partial += 1
                         if brickOf(block) ~= brick then burstOn, learned.single = false, true break end -- resizing makes a new brick here, so only one by one works
-                        if ignored(block, z) then return false, "out of reach" end
-                        suspect.shape += left / wanted
+                        if ignored(block, z, "shape") then return false, "out of reach" end
+                        note(0, left)
+                        suspect.shape += left / wanted * (left > wanted * 0.4 and 2 or 1) -- losing most of a series is hardly ever bad luck
                         shape.bad(left / wanted)
                     end
                 end
@@ -2713,9 +2771,10 @@ function runBuild(blocks, onStatus, mine)
             end
             -- first(), pause, second(): returns the shortest pause where both worked, false when none did, nil when it can't be tested.
             -- guess: the pause to try first, the search goes down or up from there. enough: stop when this pause works
+            local answer -- seconds until the server answers
             local function find(prepare, guess, enough)
                 local function works(pause, sure)
-                    for try = 1, 2 do
+                    for try = 1, pause == 0 and 3 or 2 do -- saying there is a limit when there is none costs the most
                         task.wait(math.max(0.3, pause * 1.5)) -- so the last test can't get in the way
                         if stop then return nil end
                         local first, second, okA, okB = prepare()
@@ -2725,7 +2784,15 @@ function runBuild(blocks, onStatus, mine)
                         if pause > 0 then task.wait(pause) end
                         local real = os.clock() - at -- waits end on a frame, so it's a bit longer than asked
                         second()
-                        waitFor(function() return okA() and okB() end, patience(4, 0.35))
+                        -- the first answer tells how long the second one can take
+                        local deadline, seen = os.clock() + (answer and answer * 2 + 0.3 or patience(4, 0.35)), false
+                        while not (okA() and okB()) and not stop and os.clock() < deadline do
+                            if not seen and (okA() or okB()) then
+                                seen, answer = true, math.max(answer or 0, os.clock() - at)
+                                deadline = os.clock() + answer + 0.2
+                            end
+                            task.wait()
+                        end
                         if okA() and okB() then return pause > 0 and real or 0 end
                         if try == 1 and not sure and (okA() or okB()) then return false end -- both lost: something else went wrong, try once more
                     end
@@ -2735,12 +2802,16 @@ function runBuild(blocks, onStatus, mine)
                 while at < #TRY and TRY[at] < guess do at += 1 end
                 local best = works(TRY[at], true)
                 if best == nil or best and enough then return best end
+                if best and at > 1 then -- most of the time there is no limit at all
+                    local r = works(0, true)
+                    if r ~= false then return r end
+                end
                 local step = best and -1 or 1
-                while TRY[at + step] do
+                while TRY[at + step] and at + step > (best and 1 or 0) do
                     at += step
                     local r = works(TRY[at], step == -1) -- a lost message must not end the search too early
                     if r == nil then return best or nil end
-                    if step == 1 and r then return r end
+                    if step == 1 and r then return works(0, true) or r end -- was the first one just bad luck?
                     if step == -1 then
                         if not r then return best end
                         best = r
@@ -2788,11 +2859,21 @@ function runBuild(blocks, onStatus, mine)
         end
 
         -- true when it's time to stop and measure
+        local nudged = {}
         local function suspicious()
             if not C.burst then return nil end
             for _, name in { "build", "shape", "brush" } do
-                if learned[name] > 0 and suspect[name] >= 4 and learned[name] < measured[name] * 1.3 then -- measured before, but a little too fast
-                    learned[name], suspect[name] = math.min(1, learned[name] * 1.15 + 0.005), 0
+                if learned[name] > 0 and suspect[name] >= 4 then
+                    suspect[name] = 0
+                    if os.clock() - (nudged[name] or 0) < 2 then continue end -- those were already on their way
+                    nudged[name] = os.clock()
+                    if learned[name] < learned.base[name] * 1.3 then -- measured before, but a little too fast
+                        learned.floor[name] = learned[name] * 1.1
+                        learned[name] = math.min(1, learned[name] * 1.15 + 0.005)
+                    else -- going slower doesn't help, so that limit wasn't real: forget it, and measure again if it stays bad
+                        learned[name], learned.base[name], learned.floor[name], learned.tests[name] = 0, 0, 0, 1
+                        if name == "shape" then learned.gap = 0 end
+                    end
                 end
                 if suspect[name] >= (learned.tests[name] >= 1 and 15 or 4) and learned.tests[name] < 2 then return name end
             end
@@ -2805,10 +2886,22 @@ function runBuild(blocks, onStatus, mine)
             learned.tests[name] += limit and 1 or 0.25
             if good and one == false then burstOn = false end -- only one by one works here
             if not good or not limit then return end -- not possible with these blocks, maybe later
-            learned[name], measured[name] = limit, limit
+            learned[name], learned.base[name] = limit, limit
             local p = name == "build" and build or name == "shape" and shape or brush
             if limit > 0 then p.pace = 1 end -- the limit is known now, so no more guessing
             if name == "shape" and one then learned.gap = one > limit + 0.02 and one or 0 end
+            -- this tool has no limit of its own, but actions still get lost: maybe the server counts all tools together
+            if limit > 0 or name == "shape" and learned.gap > 0 or all.limited or all.useless then return end
+            local fine, lost, best = 0, 0, 0
+            for t = os.clock() // 1 - 7, os.clock() // 1 do
+                local n = tally[t]
+                if n then fine, lost, best = fine + n[1], lost + n[2], math.max(best, n[1]) end
+            end
+            if lost > 10 and lost > (fine + lost) * 0.1 then
+                all.limited, all.rate, all.good = true, math.clamp(best, 10, C.rate), os.clock()
+                all.trial = { good = 0, lost = 0, before = lost / (fine + lost) }
+                build.pace, shape.pace, brush.pace = 1, 1, 1
+            end
         end
 
         local pending, done, inRow, fatal, reasons = {}, 0, 0, nil, {}
@@ -2831,6 +2924,7 @@ function runBuild(blocks, onStatus, mine)
             local failedNow, running, unsent = {}, 0, 0
             reasons = {}
 
+            local todo, current = pending, nil -- current: the zone you are at
             local function work(block, z)
                 local waiting = true
                 local function sent()
@@ -2842,13 +2936,15 @@ function runBuild(blocks, onStatus, mine)
                     block.ok = true
                     done += 1
                     inRow = 0
+                elseif good and why == "hold" then
+                    table.insert(z == current and z or todo, block)
                 else
                     why = tostring(good and why or res)
                     reasons[why] = (reasons[why] or 0) + 1
                     if not brickOf(block) then inRow += 1 end
                     if not stop then
                         stats.failed += 1
-                        if ignored(block, z) then inRow = 0 end
+                        if ignored(block, z, "block") then inRow = 0 end
                     end
                     if inRow >= C.giveUp and not stop then fatal = "Too many failures in a row" end
                     table.insert(failedNow, block)
@@ -2861,13 +2957,13 @@ function runBuild(blocks, onStatus, mine)
                 running -= 1
             end
 
-            local todo = pending
             while #todo > 0 and not stop and not fatal do
                 local list = zonesOf(todo, zone)
                 todo, shrink = {}, false
                 for _, z in list do
                     if stop or fatal then break end
                     local nextOne = 1
+                    current = z
                     if not shrink then
                         -- bottom first, and at the same height the blocks with the most resizes first, so none of those is left for the end
                         -- (not when the Shape tool is limited: then a mix keeps all three tools busy)
@@ -2887,9 +2983,13 @@ function runBuild(blocks, onStatus, mine)
                             elseif not stop then
                                 fatal = "Character or tools didn't come back"
                             end
+                        elseif hold and running > 0 then
+                            task.wait()
                         elseif suspicious() then
-                            if running > 0 then task.wait() else test(suspicious(), z, nextOne) end
+                            hold = running > 0
+                            if hold then task.wait() else test(suspicious(), z, nextOne) end
                         elseif running < math.max(1, 2 // pass, math.ceil(C.workers * inFlight() * math.min(build.pace, shape.pace, brush.pace) / pass)) then -- slower on every retry pass
+                            hold = false
                             running += 1
                             unsent += 1
                             nextOne += 1
@@ -2898,8 +2998,9 @@ function runBuild(blocks, onStatus, mine)
                             task.wait()
                         end
                     end
-                    while unsent > 0 do task.wait() end -- the answers can come in while flying to the next zone
+                    while unsent > 0 or hold and running > 0 do task.wait() end -- the answers can come in while flying to the next zone
                     for i = nextOne, #z do table.insert(todo, z[i]) end -- only when the zones just got smaller
+                    hold, current = false, nil
                 end
             end
             while running > 0 do task.wait() end
@@ -2955,10 +3056,17 @@ function runBuild(blocks, onStatus, mine)
         for why, n in reasons do
             if n > count then top, count = why, n end
         end
+        -- nothing at all got lost: go back towards what was measured
+        if C.burst and stats.lost == 0 and stats.sent > 200 then
+            for name in learned.base do
+                if learned[name] > 0 then learned[name] = math.max(learned.floor[name], learned.base[name], learned[name] * 0.92) end
+            end
+        end
+        if all.limited then learned.rate = all.rate < C.rate * 0.95 and all.rate or nil end
         local spent = math.max(0.1, os.clock() - began)
-        report = ("%d blocks in %.1fs, %.0f actions/s, answer %.0f ms, ping %.0f ms, partial %d, failed %d, zone %d, gap %.2f, tool limits %.2f/%.2f/%.2f, together %s, pace %.2f/%.2f/%.2f, workers %d"):format(
+        report = ("%d blocks in %.1fs, %.0f actions/s, answer %.0f ms, ping %.0f ms, partial %d, failed %d, zone %d, gap %.2f, tool limits %.2f/%.2f/%.2f, all tools %s/s, together %s, pace %.2f/%.2f/%.2f, workers %d"):format(
             done - skipped, spent, stats.sent / spent, stats.wait / math.max(1, stats.answers) * 1000, lag() * 1000, stats.partial, stats.failed, zone,
-            learned.gap, learned.build, learned.shape, learned.brush, burstOn and "yes" or "no", build.pace, shape.pace, brush.pace, C.workers)
+            learned.gap, learned.build, learned.shape, learned.brush, all.limited and math.round(all.rate) or "-", burstOn and "yes" or "no", build.pace, shape.pace, brush.pace, C.workers)
         if fatal then top = fatal .. (top and " - " .. top or "") end
         return done, #blocks - done, top
     end)
@@ -2993,7 +3101,7 @@ function runRemove(mine, onStatus)
     end
     local total, gone = #todo, 0
     return flying(function(fly)
-        local pacer, rtt = newPacer({ slot = 0 }), 0.1 + lag() * 1.5
+        local pacer, rtt = newPacer({ slot = 0, rate = C.rate }), 0.1 + lag() * 1.5
         local zone = C.burst and (learned.zone or C.zone) or C.minZone
         local reached, tooFar = 0, 0 -- see runBuild: finds out whether blocks at the edge of a zone are out of reach
         for _ = 1, 5 do

@@ -35,5 +35,20 @@ for _, c in cases do
     end
     print(line)
 end
+-- what it learns about a server must never make the next builds slower
+print("five builds in a row")
+for _, c in { { "ping 100", { ping = .1 } }, { "80 actions/s", { ping = .02, limit = 80 } }, { "12% lost", { ping = .05, loss = .12 } }, { "tool cooldown .05", { ping = .05, toolcd = .05 } }, { "reach 10 + cooldown", { ping = .05, reach = 10, cooldown = .05 } } } do
+    local W = M.world("BluePrintAuto.lua", c[2])
+    local times, text = {}, {}
+    for i = 1, 5 do
+        local blocks
+        W.go(function() blocks = W.api.toBlocks(M.image(32, "logo"), 32, M.CF.new(100 * i, 0, 40)) end)
+        times[i] = W.go(function() W.api.run(blocks, function() end) end)
+        text[i] = ("%.1fs"):format(times[i])
+    end
+    local fail = times[4] + times[5] > (times[1] + times[2]) * 1.15 + 2
+    if fail then bad += 1 end
+    print(("%-22s  %s%s"):format(c[1], table.concat(text, "  "), fail and " FAIL" or ""))
+end
 print(bad == 0 and "all good" or bad .. " failed")
 if bad > 0 then require("@lune/process").exit(1) end
