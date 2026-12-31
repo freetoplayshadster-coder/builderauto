@@ -121,7 +121,7 @@ do
         { "Your executor can't save files", "Executor'ın dosya kaydedemiyor" }, { "Your executor can't copy to the clipboard", "Executor'ın panoya kopyalayamıyor" },
         { "^Copied (.-) as a code of (%d+) letters%. A friend can paste it %(or a link to it%) in the ID box%.", "%1, %2 harflik bir kod olarak kopyalandı. Arkadaşın kodu (ya da linkini) ID kutusuna yapıştırabilir." },
         { "^Delete the save (\".-\")%? Press X again%.", "%1 kaydı silinsin mi? Tekrar X'e bas." }, { "^Save deleted%.", "Kayıt silindi." }, { "^Saved (\".-\"): (%d+) blocks%.", "%1 kaydedildi: %2 blok." }, { "(%d+) odd%-shaped ones were skipped%.", "%1 garip şekilli blok atlandı." },
-        { "^Click a name to place it in front of you, or Spot for where it stood%. Spot on Last build continues it%.", "Önüne koymak için isme, eski yerine koymak için Yeri'ne bas. Last build = son yapı, Yeri ona devam eder." },
+        { "^Click a name to place it in front of you, or Spot for where it stood%. Spot on Last build continues it%.", "Önüne koymak için isme, eski yerine koymak için Yeri'ne bas. Son yapı'nın Yeri düğmesi ona devam eder." },
         -- decals
         { "^Loading your decals%.%.%.", "Decallerin yükleniyor..." }, { "^(%d+) decals%. Click one to import it%.", "%1 decal. Açmak için birine tıkla." }, { "^You don't have any decals%.", "Hiç decalin yok." },
         { "^Can't see your inventory%. Set Inventory to Everyone in Roblox privacy settings, then Refresh%.", "Envanterin görünmüyor. Roblox gizlilik ayarlarında Envanter'i Herkes yap, sonra yenile." },
@@ -132,6 +132,7 @@ do
         { "None of the speeds worked: ", "Hiçbir hız çalışmadı: " }, { "Old (%d+%.%d)s", "Eski %1 sn" }, { "Normal (%d+%.%d)s", "Normal %1 sn" }, { "Fast (%d+%.%d)s", "Hızlı %1 sn" }, { "(%a+) failed", "%1 olmadı" },
         { "^Builds the same 54 blocks at every speed, deletes them again and picks the fastest%.", "Aynı 54 bloğu her hızda yapar, sonra siler ve en hızlısını seçer." },
         -- everywhere
+        { "Last build", "Son yapı" },
         { "(%d+) blocks, about (%d[%dms ]*)", "%1 blok, yaklaşık %2" }, { "(%d+) blocks", "%1 blok" }, { "(%d+)m (%d+)s%f[%W]", "%1 dk %2 sn" }, { "(%d+)s%f[%W]", "%1 sn" },
     }
 
@@ -3777,7 +3778,10 @@ function showSaves()
                     st(("%s: %s Press Auto Build."):format(s.name, showGrid(s, size, at)), GOOD)
                 end)
             end
-            add(("%s (%d)"):format(s.name, #s.list // 7), BG, 2, 68).Activated:Connect(function() open(false) end)
+            local title = ("%s (%d)"):format(s.name, #s.list // 7)
+            local nameB = add(title, BG, 2, 68)
+            if isLast then put(nameB, title, nil, true) end -- the names you typed yourself are never translated
+            nameB.Activated:Connect(function() open(false) end)
             put(add("Spot", BG, 73, 32), "Spot", nil, true).Activated:Connect(function() open(true) end)
             put(add("Share", BG, 108, 37), "Share", nil, true).Activated:Connect(function()
                 guarded(function()
