@@ -268,7 +268,7 @@ local function world(file, opt)
             CreateEditableMeshAsync = function(_, id) error("no access to mesh " .. tostring(id)) end,
         },
     }
-    local chats, said, others = { Me = {}, Admin = {} }, {}, { me, { Name = "Admin", UserId = 5 } }
+    local chats, said, others = { Me = {}, Admin = {} }, {}, { me, { Name = "Admin", DisplayName = "Admin", UserId = 5 } }
     for _, player in others do player.Chatted = sig(chats[player.Name]) end
     services.Players.GetPlayers = function() return others end
     services.Players.PlayerAdded = sig({})

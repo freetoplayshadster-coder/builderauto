@@ -60,12 +60,12 @@ do
     local turkish, shown = false, {} -- shown: object -> { property, English text } (not a weak table: Roblox can drop objects from those)
     local WORDS = {
         ID = "ID", Text = "Yazı", Shapes = "Şekiller", Decals = "Decaller", Saves = "Kayıtlar", More = "Diğer",
-        ["ID, link or build code"] = "ID, link veya yapı kodu", ["Your text (Enter = new line)"] = "Yazın (Enter = yeni satır)", ["Name for this save"] = "Kaydın adı",
+        ["Your own chat answer"] = "Kendi sohbet cevabın", ["ID, link or build code"] = "ID, link veya yapı kodu", ["Your text (Enter = new line)"] = "Yazın (Enter = yeni satır)", ["Name for this save"] = "Kaydın adı",
         ["My picture"] = "Resmim", ["Save everything I built"] = "Yaptığım her şeyi kaydet", ["Delete everything I built"] = "Yaptığım her şeyi sil", ["Copy the build next to me"] = "Yanımdaki yapıyı kopyala", ["Refresh my decals"] = "Decallerimi yenile",
         ["1. Import (preview)"] = "1. İçe aktar (önizleme)", ["2. Auto Build"] = "2. İnşa et", Stop = "Durdur", Move = "Taşı", Clear = "Kaldır", Undo = "Geri al", Guard = "Koru",
         Rotate = "Çevir", Mirror = "Ayna", Up = "Yukarı", Down = "Aşağı", Left = "Sol", Right = "Sağ", Away = "Uzak", Near = "Yakın", Spot = "Yeri", Share = "Paylaş",
         ["Find the fastest speed"] = "En hızlı ayarı bul", ["Language: English"] = "Dil: Türkçe",
-        House = "Ev", Car = "Araba", Boat = "Tekne", Cake = "Pasta", Lighthouse = "Fener", Bridge = "Köprü", Cat = "Kedi", Robot = "Robot", Plane = "Uçak", Flower = "Çiçek", Crown = "Taç", Throne = "Taht", Castle = "Kale", Snowman = "Kar adam", Mushroom = "Mantar", Rocket = "Roket", Gift = "Hediye", Smiley = "Gülen yüz", Sword = "Kılıç", Maze = "Labirent",
+        House = "Ev", Car = "Araba", Boat = "Tekne", Cake = "Pasta", Lighthouse = "Fener", Bridge = "Köprü", Cat = "Kedi", Robot = "Robot", Plane = "Uçak", Flower = "Çiçek", Crown = "Taç", Throne = "Taht", Pumpkin = "Balkabağı", Duck = "Ördek", Skull = "Kafatası", Tank = "Tank", ["Ice cream"] = "Dondurma", Castle = "Kale", Snowman = "Kar adam", Mushroom = "Mantar", Rocket = "Roket", Gift = "Hediye", Smiley = "Gülen yüz", Sword = "Kılıç", Maze = "Labirent",
         Ball = "Top", Dome = "Kubbe", Cube = "Küp", Pyramid = "Piramit", Tower = "Kule", Cone = "Koni", Heart = "Kalp", Star = "Yıldız", Diamond = "Elmas", Ring = "Halka",
         Arch = "Kemer", Stairs = "Merdiven", Spiral = "Sarmal", Tree = "Ağaç", Wall = "Duvar", Floor = "Zemin",
     }
@@ -102,6 +102,7 @@ do
         { "^Press Import first so there is a preview to build%.", "Önce İçe aktar'a bas ki yapılacak bir önizleme olsun." }, { "Nothing to build, it's fully transparent", "Yapılacak bir şey yok, tamamen şeffaf" }, { "Starting%.%.%.", "Başlıyor..." },
         { "Checking how fast the build tool can go%.%.%.", "Build aletinin hızı ölçülüyor..." }, { "Checking how fast the shape tool can go%.%.%.", "Shape aletinin hızı ölçülüyor..." }, { "Checking how fast the paint tool can go%.%.%.", "Paint aletinin hızı ölçülüyor..." },
         { "Fixing %(pass (%d+)%): ", "Düzeltiliyor (%1. tur): " }, { "Built (%d+) / (%d+)", "Yapıldı: %1 / %2" }, { ", (%d+) to retry", ", %1 tekrar denenecek" }, { ", about (%d[%dms ]*) left", ", yaklaşık %1 kaldı" },
+        { "^Your tools are gone%. Get them back and the build goes on by itself, or press Stop%.", "Aletlerin gitti. Geri alınca yapı kendiliğinden devam eder, ya da Durdur'a bas." },
         { "Waiting for your character and tools%.%.%.", "Karakterin ve aletlerin bekleniyor..." }, { "^Stopped at (%d+) / (%d+)%.", "%1 / %2 blokta durdu." },
         { "^Done: all (%d+) blocks built in (%d[%dms ]*)%. Speed report copied%.", "Bitti: %1 bloğun hepsi %2 içinde yapıldı. Hız raporu kopyalandı." }, { "^Built (%d+), failed (%d+): ", "%1 yapıldı, %2 olmadı: " },
         { "Missing tools: ", "Eksik aletler: " }, { "No Bricks folder, this game isn't supported", "Bricks klasörü yok, bu oyun desteklenmiyor" }, { "You need the Delete tool for this", "Bunun için Delete aleti lazım" },
@@ -111,7 +112,8 @@ do
         { "changed after it was built", "yapıldıktan sonra değişti" }, { "unknown%.", "bilinmiyor." },
         { "^Guarding your build %((%d+) repaired, (%d+) added blocks deleted%)%. Press Stop or Guard to end%.", "Yapın korunuyor (%1 onarıldı, %2 yabancı blok silindi). Bitirmek için Durdur veya Koru'ya bas." },
         { "Last added by (.-)%.", "Son ekleyen: %1." }, { "(%d+) blocks can't be repaired yet: ", "%1 blok henüz onarılamadı: " }, { "You need the Delete tool to remove what others add%.", "Başkalarının eklediğini silmek için Delete aleti lazım." },
-        { "It goes on when you have them back%.", "Geri alınca devam eder." }, { "^Your tools were cleared%. Get them back, then Auto Build continues where it was%.", "Aletlerin silindi. Geri al, sonra İnşa et kaldığı yerden devam eder." },
+        { "It goes on when you have them back%.", "Geri alınca devam eder." }, { "^The normal answer is back:", "Normal cevap geri geldi:" }, { "^Answer saved%. %%user%% becomes the player who did it and %%command%% what they did%.", "Cevap kaydedildi. %%user%% yapan oyuncunun adı, %%command%% yaptığı şey olur." },
+        { "^Your tools were cleared%. Get them back, then Auto Build continues where it was%.", "Aletlerin silindi. Geri al, sonra İnşa et kaldığı yerden devam eder." },
         { "^Stopped guarding, (%d+) blocks were repaired and (%d+) added ones deleted%.", "Koruma bitti: %1 blok onarıldı, %2 yabancı blok silindi." },
         { "^Guard on: after Auto Build the build is watched until you press Stop%. It's repaired, and what others add is deleted%.", "Koruma açık: İnşa et bitince Durdur'a basana kadar yapı izlenir, onarılır ve başkalarının eklediği silinir." }, { "^Guard off%.", "Koruma kapalı." },
         -- removing
@@ -145,7 +147,7 @@ do
         local name, value = text:match("^([%a ]+): (%w+)$")
         if NAMES[name] then return NAMES[name] .. ": " .. (VALUES[value] or value) end
         for _, p in PARTS do text = text:gsub(p[1], p[2]) end
-        return (text:gsub("^(%a+) hazır: ", function(w) return (WORDS[w] or w) .. " hazır: " end))
+        return (text:gsub("^([%a ]+) hazır: ", function(w) return (WORDS[w] or w) .. " hazır: " end))
     end
 
     -- once: the object is made again before the language can change, so it doesn't have to be remembered
@@ -376,6 +378,11 @@ tabRows.thick, thickB, styleB, boardB = buttons({ "Thick: 1", "Style: Normal", "
 more.test = btn("Find the fastest speed", Color3.fromRGB(60, 160, 100), body)
 more.row1, more.language, more.sound = buttons({ "Language: English", "Sound: On" }, 10)
 more.row2, more.back, more.credit = buttons({ "Go back: On", "Chat: On" }, 10)
+more.reply = round(new("TextBox", {
+    Size = UDim2.new(1, 0, 0, ROW), BackgroundColor3 = PANEL, BorderSizePixel = 0, Text = "", PlaceholderText = "Your own chat answer",
+    PlaceholderColor3 = Color3.fromRGB(140, 140, 155), TextColor3 = TEXT, Font = Enum.Font.Gotham, TextSize = 10,
+    TextTruncate = Enum.TextTruncate.AtEnd, ClearTextOnFocus = false, LayoutOrder = nxt(),
+}, body), 6)
 more.frameRow, more.frame = buttons({ "Frame: None" }, 10)
 local importB = btn("1. Import (preview)", Color3.fromRGB(60, 160, 100), body)
 r = row()
@@ -401,7 +408,7 @@ if C.mobile then -- long messages get smaller letters instead of more lines
 end
 
 put(statusL, statusL.Text)
-for _, o in { idBox, textBox, saveBox } do put(o, o.PlaceholderText, "PlaceholderText") end
+for _, o in { idBox, textBox, saveBox, more.reply } do put(o, o.PlaceholderText, "PlaceholderText") end
 
 local function st(text, col)
     put(statusL, text)
@@ -429,7 +436,7 @@ local function setTab(name)
     local extra = name == "More"
     for o, visible in {
         [idBox] = id, [textBox] = text, [colorRow] = text or shapes, [colorRow2] = text or shapes, [shapeList] = shapes,
-        [refreshB] = decals, [list] = decals, [saveBox] = saves, [saveB] = saves, [more.copy] = saves, [saveList] = saves, [wipeB] = saves, [more.test] = extra, [more.row1] = extra, [more.row2] = extra,
+        [refreshB] = decals, [list] = decals, [saveBox] = saves, [saveB] = saves, [more.copy] = saves, [saveList] = saves, [wipeB] = saves, [more.test] = extra, [more.row1] = extra, [more.row2] = extra, [more.reply] = extra,
         [tabRows.size] = id or text or shapes, [sizeBox] = id or shapes, [dirB] = id or text, [tabRows.look] = id or text, [detailB] = id, [bgB] = id, [more.letters] = text, [more.frameRow] = id, [tabRows.thick] = id or text, [styleB] = id, [boardB] = text,
         [importB] = id or text, [dirB.Parent] = not decals, [tabRows.build] = not decals, [tabRows.move] = not decals and not extra, [tabRows.nudge] = not decals and not extra, [tabRows.slide] = not decals and not extra,
     } do o.Visible = visible end
@@ -1816,6 +1823,68 @@ SHAPES = {
         if y < -0.32 then return side < 0.72 and y > -0.45 and RED or YELLOW end
         return side > 0.72 and y < -0.05 and (y > -0.14 or z > 0.65) and YELLOW or nil -- arm rests
     end },
+    { "Pumpkin", 1, 0.95, 1, function(x, y, z)
+        local r, a = math.sqrt(x * x + z * z), math.atan2(x, z)
+        if y > 0.62 then return (x - (y - 0.62) * 0.35) ^ 2 + z * z < 0.022 and GREEN or nil end -- stem
+        local cy = (y + 0.17) / 0.83
+        local wide = 0.88 + 0.12 * math.abs(math.cos(a * 5)) -- ribs
+        local dent = y > 0.4 and r < 0.3 and (0.3 - r) * 0.5 or 0
+        if (r / wide) ^ 2 + (cy + dent) ^ 2 > 1 then return nil end
+        if z > 0.2 then
+            local side = math.abs(x)
+            if y > 0.02 and y < 0.32 and math.abs(side - 0.34) < (0.34 - y) * 0.6 then return YELLOW end -- eyes
+            if y > -0.14 and y < 0.02 and side < (0.04 - y) * 0.5 then return YELLOW end -- nose
+            local smile = -0.5 + x * x * 0.7
+            if side < 0.56 and y > smile and y < smile + 0.2 and not (math.abs(side - 0.22) < 0.07 and y > smile + 0.09) then return YELLOW end
+        end
+        return ORANGE
+    end },
+    { "Duck", 0.7, 0.95, 1, function(x, y, z)
+        local function ball(cy, cz, rx, ry, rz) return (x / rx) ^ 2 + ((y - cy) / ry) ^ 2 + ((z - cz) / rz) ^ 2 <= 1 end
+        local side = math.abs(x)
+        if ball(0.4, 0.84, 0.3, 0.09, 0.2) then return ORANGE end -- beak
+        if ball(0.5, 0.35, 0.62, 0.46, 0.43) then
+            return z > 0.45 and (side - 0.36) ^ 2 * 50 + (y - 0.62) ^ 2 * 90 < 1 and BLACK or YELLOW
+        end
+        if side > 0.72 and ball(-0.4, -0.1, 1, 0.28, 0.45) then return WHITE end -- wings
+        if ball(-0.5, -0.05, 0.92, 0.5, 0.82) then return YELLOW end
+        return z < -0.6 and z > -0.98 and side < 0.34 and y > -0.5 and y < -0.72 - z * 0.75 and YELLOW or nil -- tail
+    end },
+    { "Skull", 0.8, 1, 0.85, function(x, y, z)
+        local side = math.abs(x)
+        local head = (x / 0.98) ^ 2 + ((y - 0.25) / 0.75) ^ 2 + (z / 0.98) ^ 2 <= 1
+        local jaw = y < -0.2 and side < 0.56 and z > 0 and z < 0.8 - side * 0.3
+        if not head and not jaw then return nil end
+        if z > 0.1 then
+            if ((side - 0.38) / 0.25) ^ 2 + ((y - 0.18) / 0.2) ^ 2 <= 1 then return BLACK end
+            if y > -0.22 and y < 0.02 and side < (0.06 - y) * 0.6 then return BLACK end
+            if y < -0.5 and y > -0.88 and side < 0.5 and (math.abs(y + 0.69) < 0.035 or (side * 10 + 0.4) % 2.2 < 0.6) then return BLACK end -- teeth
+        end
+        return WHITE
+    end },
+    { "Tank", 0.6, 0.5, 1, function(x, y, z)
+        local side = math.abs(x)
+        if side > 0.62 and y < -0.1 then -- tracks
+            local long = 0.78 - math.max(0, math.abs(y + 0.55) - 0.2) * 0.6
+            if math.abs(z + 0.15) > long then return nil end
+            return side > 0.9 and math.abs(y + 0.55) < 0.22 and (z * 10 + 10) % 3 < 1.8 and STEEL or BLACK
+        end
+        if y > -0.8 and y < 0.15 then return side <= 0.95 and z > -0.9 and z < 0.55 - math.max(0, y + 0.3) * 0.4 and GREEN or nil end
+        if y >= 0.15 and z > 0.1 and side < 0.12 and math.abs(y - 0.45) < 0.13 then return z > 0.88 and BLACK or STEEL end -- barrel
+        if y >= 0.15 and y < 0.75 then return (x / 0.62) ^ 2 + ((z + 0.25) / 0.48) ^ 2 <= 1 - (y - 0.15) * 0.35 and GREEN or nil end
+        return y >= 0.75 and (x - 0.15) ^ 2 * 12 + (z + 0.3) ^ 2 * 40 < 1 and BLACK or nil -- hatch
+    end },
+    { "Ice cream", 0.5, 1, 0.5, function(x, y, z)
+        local r2 = x * x + z * z
+        if y < 0 then -- cone
+            local r = (y + 1) * 0.72 + 0.06
+            if r2 > r * r then return nil end
+            return (math.floor((math.atan2(z, x) / math.pi * 5 + y * 5)) + math.floor((math.atan2(z, x) / math.pi * 5 - y * 5))) % 2 == 0 and WOOD or CREAM
+        end
+        if r2 + ((y - 0.93) / 0.09) ^ 2 * 0.03 < 0.03 then return RED end -- cherry
+        if r2 / 0.55 + ((y - 0.6) / 0.27) ^ 2 <= 1 then return WHITE end
+        return r2 / 0.9 + ((y - 0.18) / 0.36) ^ 2 <= 1 and PINK or nil
+    end },
     -- a new one every time. "make" gets the size and returns inside()
     { "Maze", 1, 0.25, 1, make = function(W, _, D)
         local cols, rows = math.max(2, (W - 1) // 5), math.max(2, (D - 1) // 5) -- paths are 4 studs wide, so you fit through
@@ -1851,7 +1920,7 @@ SHAPES = {
 }
 
 -- the part of a ready-made build that gets the color you choose. White = its own colors
-local MAIN = { House = RED, Castle = RED, Mushroom = RED, Rocket = RED, Gift = RED, Car = RED, Boat = RED, Lighthouse = RED, Smiley = YELLOW, Cake = PINK, Cat = ORANGE, Robot = RED, Plane = RED, Flower = PINK, Crown = YELLOW, Throne = RED }
+local MAIN = { House = RED, Castle = RED, Mushroom = RED, Rocket = RED, Gift = RED, Car = RED, Boat = RED, Lighthouse = RED, Smiley = YELLOW, Cake = PINK, Cat = ORANGE, Robot = RED, Plane = RED, Flower = PINK, Crown = YELLOW, Throne = RED, Pumpkin = ORANGE, Duck = YELLOW, Skull = WHITE, Tank = GREEN, ["Ice cream"] = PINK }
 
 -- all = every filled cell. Only the outside is built: the inside can't be seen and would only cost time
 local function shell(all, W, H, D, colorOf)
@@ -2544,6 +2613,11 @@ local function flying(fn)
         table.insert(conns, S.RunService.Stepped:Connect(function()
             local ch = LP.Character
             if not ch then return end
+            if not hover then -- let go for a while: you need a floor again
+                for p, v in collide do p.CanCollide = v end
+                table.clear(collide)
+                return
+            end
             for _, p in ch:GetChildren() do
                 if p:IsA("BasePart") then
                     if collide[p] == nil then collide[p] = p.CanCollide end
@@ -3173,6 +3247,8 @@ function runBuild(blocks, onStatus, mine)
                     block.ok = true
                     done += 1
                     inRow = 0
+                elseif good and not stop and missingTools() then -- not the fault of this block
+                    table.insert(todo, block)
                 elseif good and why == "hold" then
                     table.insert(z == current and z or todo, block)
                 else
@@ -3220,7 +3296,17 @@ function runBuild(blocks, onStatus, mine)
                     while nextOne <= #z and not stop and not fatal and not shrink do
                         if missingTools() then
                             onStatus("Waiting for your character and tools...")
-                            if waitFor(function() return not missingTools() end, 20) then
+                            local function back() return not missingTools() end
+                            if not waitFor(back, 6) and not stop then
+                                -- not just a new character: somebody took them. Put you back on the ground, so you can go and get them
+                                fly(nil)
+                                local hrp = alive()
+                                if hrp and home then hrp.AssemblyLinearVelocity, hrp.CFrame = Vector3.zero, home end
+                                onStatus("Your tools are gone. Get them back and the build goes on by itself, or press Stop.")
+                                waitFor(back, 900)
+                            end
+                            if back() then
+                                fly(z.hover)
                                 task.wait(0.3 + lag() * 2)
                             elseif not stop then
                                 fatal = "Character or tools didn't come back"
@@ -4100,7 +4186,7 @@ local turkish = false
 local function save()
     pcall(function()
         writefile(SETTINGS, S.HttpService:JSONEncode({ size = size, speed = speed, up = upright, detail = detail, bg = dropBG, style = style, thick = thick, board = board,
-            frame = C.frame, bold = C.bold, outline = C.outline, turkish = turkish, sound = C.sound, back = C.goBack, credit = C.announce, guard = guard }))
+            frame = C.frame, bold = C.bold, outline = C.outline, turkish = turkish, sound = C.sound, back = C.goBack, credit = C.announce, guard = guard, reply = C.reply }))
     end)
 end
 
@@ -4159,6 +4245,17 @@ do -- More tab
             save()
         end)
     end
+
+    C.reply = type(saved.reply) == "string" and saved.reply or ""
+    more.reply.Text = C.reply
+    more.reply.FocusLost:Connect(function()
+        local text = more.reply.Text:gsub("%c", " "):match("^%s*(.-)%s*$")
+        while #text > 150 do text = text:sub(1, (utf8.offset(text, -1) or #text) - 1) end -- Roblox cuts off long messages
+        C.reply, more.reply.Text = text, text
+        save()
+        if busy then return end
+        st(text == "" and "The normal answer is back: Aye mate! Why you %command% me!" or "Answer saved. %user% becomes the player who did it and %command% what they did.", GOOD)
+    end)
 
     -- builds the same small thing at every speed and keeps the fastest
     more.test.Activated:Connect(function()
@@ -4430,15 +4527,18 @@ local function goHome()
 end
 
 -- answers when somebody uses an admin command on you
-local COMMANDS = { clearinv = "clearinv", clearinventory = "clearinv", glitch = "glitch", kill = "kill", jail = "jail", freeze = "freeze", fling = "fling", punish = "punish", explode = "explode", blind = "blind" }
+local COMMANDS = { clearinventory = "clearinv", clrinv = "clearinv", unalive = "kill" } -- other names for the same
+for word in string.gmatch("clearinv glitch kill loopkill jail cage freeze ice fling punish explode nuke smite blind burn fire ragdoll trip stun slap spin sit mute shrink", "%a+") do COMMANDS[word] = word end
 local quiet = 0 -- no answers before this time, so it never spams
-local function complain(command)
+local function complain(command, who)
     if not C.announce or os.clock() < quiet then return end
     quiet = os.clock() + 10
-    task.delay(0.7, say, ("Aye mate! Why you %s me!"):format(command))
+    local text = C.reply ~= "" and C.reply or "Aye mate! Why you %command% me!"
+    local words = { command = command, user = who or "mate" }
+    task.delay(0.7, say, (text:gsub("%%(%a+)%%", words)))
 end
 
-local function heard(text, own)
+local function heard(text, own, name)
     text = tostring(text)
     if own then
         local who = plain(text):match("^glitch(.+)$")
@@ -4450,7 +4550,7 @@ local function heard(text, own)
     for one in who:gmatch("[^,]+") do
         local all = one:lower() == "all" or one:lower() == "everyone" or one:lower() == "others" and not own
         if all or isMe(one) or own and one:lower() == "me" then
-            if own then quiet = os.clock() + 10 else complain(command) end -- you did it yourself
+            if own then quiet = os.clock() + 10 else complain(command, name) end -- you did it yourself
             return
         end
     end
@@ -4458,11 +4558,14 @@ end
 
 if S.TextChatService.ChatVersion == Enum.ChatVersion.TextChatService then
     table.insert(chatConns, S.TextChatService.MessageReceived:Connect(function(m)
-        if m.TextSource then heard(m.Text, m.TextSource.UserId == LP.UserId) end
+        local from = m.TextSource
+        if not from then return end
+        local player = S.Players:GetPlayerByUserId(from.UserId)
+        heard(m.Text, from.UserId == LP.UserId, player and player.DisplayName)
     end))
 else
     local function listen(player)
-        table.insert(chatConns, player.Chatted:Connect(function(text) heard(text, player == LP) end))
+        table.insert(chatConns, player.Chatted:Connect(function(text) heard(text, player == LP, player.DisplayName) end))
     end
     for _, player in S.Players:GetPlayers() do listen(player) end
     table.insert(chatConns, S.Players.PlayerAdded:Connect(listen))

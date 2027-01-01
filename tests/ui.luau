@@ -576,6 +576,43 @@ test("glitch and your name", {}, function(W, ui)
     end
 end)
 
+test("build survives a clearinv", {}, function(W, ui)
+    W.press(ui.sizes[64])
+    W.import(1)
+    local home = W.hrp.CFrame.Position
+    local function status() return W.api.state().status end
+    W.fire(ui.auto) W.wait(3)
+    W.clearinv() W.wait(12)
+    ok("build waits for the tools", W.api.state().busy and status():find("^Your tools are gone"), status())
+    ok("puts you back on the ground", (W.hrp.CFrame.Position - home).Magnitude < 1)
+    local n = count(W) W.wait(60)
+    ok("keeps waiting", W.api.state().busy and count(W) == n, status())
+    W.giveTools()
+    local t = W.now() repeat W.wait(.5) until not W.api.state().busy or W.now() - t > 200
+    ok("finishes by itself", status():find("^Done: all"), status())
+    W.press(ui.sizes[64]) W.import(2) W.fire(ui.auto) W.wait(3) W.clearinv() W.wait(12)
+    W.press(ui.stop) W.wait(3)
+    ok("can be stopped while waiting", not W.api.state().busy, status())
+end)
+
+test("own chat answer", { files = files }, function(W, ui)
+    local function answer(text) local n = #W.said W.chat("Admin", text) W.wait(1) local a = #W.said > n and W.said[#W.said] W.wait(11) return a end
+    local function set(text) ui.more.reply.Text = text W.fire(ui.more.reply, "FocusLost") W.wait(.5) end
+    W.wait(12)
+    set("  stop %command% %user% 100% %what%  ")
+    ok("own answer", answer(";jail cool") == "stop jail Admin 100% %what%", W.said[#W.said])
+    set(("ş"):rep(200))
+    ok("not too long", #ui.more.reply.Text <= 150 and utf8.len(ui.more.reply.Text) ~= nil, #ui.more.reply.Text)
+    set("")
+    ok("normal answer again", answer(";loopkill cool") == "Aye mate! Why you loopkill me!", W.said[#W.said])
+    set("hey %user%")
+end)
+
+test("own chat answer is kept", { files = files }, function(W, ui)
+    ok("kept", ui.more.reply.Text == "hey %user%", ui.more.reply.Text)
+    ui.more.reply.Text = "" W.fire(ui.more.reply, "FocusLost") W.wait(.5)
+end)
+
 test("guard survives a clearinv", {}, function(W, ui)
     W.import(3)
     W.press(ui.guard) W.fire(ui.auto)
