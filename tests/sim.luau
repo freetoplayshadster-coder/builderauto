@@ -266,10 +266,24 @@ local function world(file, opt)
                 if not im then error("asset " .. tostring(id) .. " is not an image") end
                 return { Size = rb.Vector2.new(im.w, im.h), ReadPixelsBuffer = function() return im.buf end, Destroy = function() end }
             end,
-            CreateEditableMeshAsync = function(_, id) error("no access to mesh " .. tostring(id)) end,
+            -- opt.meshes: ID -> true, all of them a box of 4 x 2 x 2 with a picture on it
+            CreateEditableMeshAsync = function(_, id)
+                T.wait(0.1)
+                if not opt.meshes or not opt.meshes[id] then error("no access to mesh " .. tostring(id)) end
+                local faces = { { 0, 1, 3 }, { 0, 3, 2 }, { 4, 5, 7 }, { 4, 7, 6 }, { 0, 1, 5 }, { 0, 5, 4 }, { 2, 3, 7 }, { 2, 7, 6 }, { 0, 2, 6 }, { 0, 6, 4 }, { 1, 3, 7 }, { 1, 7, 5 } }
+                return {
+                    GetVertices = function() return { 0, 1, 2, 3, 4, 5, 6, 7 } end,
+                    GetPosition = function(_, v) return V3.new(v % 2 * 4, v // 2 % 2 * 2, v // 4 * 2) end,
+                    GetFaces = function() return { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 } end,
+                    GetFaceVertices = function(_, f) return faces[f] end,
+                    GetFaceUVs = function() return { 1, 2, 3 } end,
+                    GetUV = function(_, u) return rb.Vector2.new(u / 4, 0.5) end,
+                    Destroy = function() end,
+                }
+            end,
         },
     }
-    services.InsertService = { GetFreeDecalsAsync = function(_, words, page) T.wait(0.1) if not opt.free then error("no") end return { { TotalCount = 21, Results = opt.free(words, page) } } end }
+    services.InsertService = { GetFreeModelsAsync = function(_, words) if not opt.free then error("no") end return { { TotalCount = 1, Results = { { AssetId = 9, Name = words } } } } end, GetFreeDecalsAsync = function(_, words, page) T.wait(0.1) if not opt.free then error("no") end return { { TotalCount = 21, Results = opt.free(words, page) } } end }
     local chats, said, others = { Me = {}, Admin = {} }, {}, { me, { Name = "Admin", DisplayName = "Admin", UserId = 5 } }
     for _, player in others do player.Chatted = sig(chats[player.Name]) end
     services.Players.GetPlayers = function() return others end

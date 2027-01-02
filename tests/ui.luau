@@ -905,6 +905,58 @@ test("decal search without web requests", { free = function(words) return words 
     local s = look(W, ui, "cat")
     ok("finds", s:find("^Page 1: 2 decals") and pictures(ui) == 2, s)
 end)
+local function meshStore(url)
+    if url:find("searchCategoryType=MeshPart&query=sword&", 1, true) then
+        return '{"totalResults":2,"creatorStoreAssets":[{"asset":{"id":501,"name":"Sword","meshId":601,"textureId":6}},{"asset":{"id":502,"name":"Locked sword","meshId":602}}]}'
+    elseif url:find("searchCategoryType=Model&query=sword&", 1, true) then return '{"totalResults":1,"creatorStoreAssets":[{"asset":{"id":701,"name":"Sword model"}}]}'
+    elseif url:find("users/77/inventory/40?", 1, true) then return '{"data":[{"assetId":501,"assetName":"My mesh"}]}'
+    elseif url:find("thumbnails", 1, true) then return '{"data":[{"state":"Completed","imageUrl":"https://t/x.png"}]}'
+    elseif url:find("https://t/", 1, true) then return png end
+    return inventory(url)
+end
+test("mesh and model search", { web = meshStore, meshes = { [601] = true } }, function(W, ui)
+    local function status() return W.api.state().status end
+    local function at(n) for _, k in ui.list:GetChildren() do if k:IsA("GuiButton") and k.LayoutOrder == n then return k end end return nil end
+    W.press(ui.tabs.Decals) W.wait(1)
+    W.press(ui.more.kinds.Meshes) W.wait(1)
+    ok("your own meshes", status() == "1 meshes. Click one to import it." and pictures(ui) == 1 and ui.refresh.Text == "My meshes", status())
+    local s = look(W, ui, "sword")
+    ok("finds meshes", s == "Page 1: 2 meshes found. Click one to import it." and pictures(ui) == 2, s)
+    W.press(at(1)) W.wait(1)
+    ok("mesh in 3D", status():find("^Preview ready: 3D 16x8x8"), status())
+    local colors, n = {}, 0
+    for k, v in W.api.state().grid do if type(k) == "number" and not colors[tostring(v)] then colors[tostring(v)] = true n += 1 end end
+    ok("with its colors", n > 1, n)
+    s = W.press(ui.auto)
+    local wrong, extra = W.built()
+    ok("built", s:find("^Done") and wrong == 0 and extra == 0, s)
+    W.press(ui.tabs.Decals) W.press(ui.more.kinds.Models) W.wait(1)
+    ok("same words, now models", status() == "Page 1: 1 models found. Click one to import it." and ui.refresh.Text == "My models", status())
+    W.press(ui.more.kinds.Decals) W.wait(1)
+    ok("decals again", ui.refresh.Text == "My decals" and pictures(ui) == 0, status())
+    W.press(ui.more.kinds.Meshes) W.wait(1)
+    W.press(at(2)) W.wait(1)
+    ok("locked mesh: its picture", status():find("only its picture"), status())
+end)
+test("mesh with its colors in a SurfaceAppearance", { meshes = { [601] = true }, objects = function(u, new)
+    local p, skin = new("MeshPart"), new("SurfaceAppearance")
+    p.Size, p.CFrame, p.Color, p.Transparency, p.MeshId, p.TextureID = V3.new(4, 2, 2), CF.new(0, 0, 0), C3.new(1, 1, 1), 0, "rbxassetid://601", ""
+    skin.ColorMap = "rbxassetid://6"
+    skin.Parent = p
+    return { p }
+end }, function(W, ui)
+    local s = W.import(88)
+    local colors, n = {}, 0
+    for k, v in W.api.state().grid do if type(k) == "number" and not colors[tostring(v)] then colors[tostring(v)] = true n += 1 end end
+    ok("3D and in color", s:find("^Preview ready: 3D 16x8x8") and n > 1, `{s} {n}`)
+end)
+test("mesh search without web requests", { free = function() return {} end }, function(W, ui)
+    W.press(ui.tabs.Decals) W.press(ui.more.kinds.Meshes) W.wait(1)
+    local s = look(W, ui, "cat")
+    ok("meshes can't", s:find("^The search didn't work"), s)
+    W.press(ui.more.kinds.Models) W.wait(1)
+    ok("models can", W.api.state().status:find("^Page 1: 1 models"), W.api.state().status)
+end)
 test("decal search blocked", {}, function(W, ui)
     W.press(ui.tabs.Decals) W.wait(1)
     local s = look(W, ui, "cat")

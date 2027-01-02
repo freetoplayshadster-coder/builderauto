@@ -12,7 +12,7 @@ You need the Build, Shape and Paint tools. Delete is needed for Undo and for fix
    - **ID**: a decal, image, mesh or model ID, a link to a picture on the web, or a build code from a friend
    - **Text**: write words, pick a color. Knows Turkish and most other Latin letters, and signs like ♥ ★ ₺ €
    - **Shapes**: ball, heart, stairs and more in the size and color you choose, plus ready-made builds: house, castle, snowman, mushroom, rocket, gift, smiley, sword, car, boat, cake, lighthouse, bridge, cat, robot, plane, flower, crown, throne, pumpkin, duck, skull, tank, ice cream, and a maze that's new every time
-   - **Decals**: type something in the search bar to find decals in the Creator Store, or click one of your own
+   - **Decals**: choose Decals, Meshes or Models and type something in the search bar to find them in the Creator Store, or click one of your own. Meshes and models are built in 3D
    - **Saves**: things you built before
 2. A preview appears with the number of blocks and a time estimate. Move it with the buttons under Auto Build.
 3. **Auto Build** builds it. Stop and Auto Build again continues where it left off.

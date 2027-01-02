@@ -1,6 +1,6 @@
 --[[ BluePrint Auto - MuZo (direct build)
     Type a decal, image, mesh or model ID, or a link to a picture: pictures become flat grids, meshes and models become 3D grids.
-    Text tab = build words. Shapes tab = balls, hearts, towers... Decals tab = search the Creator Store or click one of your decals.
+    Text tab = build words. Shapes tab = balls, hearts, towers... Decals tab = search the Creator Store for decals, meshes and models, or click one of your own.
     Saves tab = keep what you built in a file and build it again later. Right Shift hides the menu.
     Import = ghost preview in front of you. Auto = builds it with the Build/Shape/Paint tools. Stop = stop.
     Detail = fewer colors means fewer blocks and a faster build. BG = cut out a plain background.
@@ -61,7 +61,7 @@ do
     local WORDS = {
         ID = "ID", Text = "Yazı", Shapes = "Şekiller", Decals = "Decaller", Saves = "Kayıtlar", More = "Diğer",
         ["Your own chat answer"] = "Kendi sohbet cevabın", ["ID, link or build code"] = "ID, link veya yapı kodu", ["Your text (Enter = new line)"] = "Yazın (Enter = yeni satır)", ["Name for this save"] = "Kaydın adı",
-        ["My picture"] = "Resmim", ["Save everything I built"] = "Yaptığım her şeyi kaydet", ["Delete everything I built"] = "Yaptığım her şeyi sil", ["Copy the build next to me"] = "Yanımdaki yapıyı kopyala", ["Search decals..."] = "Decal ara...", Search = "Ara", ["My decals"] = "Decallerim", Next = "Sonraki",
+        ["My picture"] = "Resmim", ["Save everything I built"] = "Yaptığım her şeyi kaydet", ["Delete everything I built"] = "Yaptığım her şeyi sil", ["Copy the build next to me"] = "Yanımdaki yapıyı kopyala", ["Search..."] = "Ara...", Search = "Ara", ["My decals"] = "Decallerim", ["My meshes"] = "Meshlerim", ["My models"] = "Modellerim", Meshes = "Meshler", Models = "Modeller", Next = "Sonraki",
         ["1. Import (preview)"] = "1. İçe aktar (önizleme)", ["2. Auto Build"] = "2. İnşa et", Stop = "Durdur", Move = "Taşı", Clear = "Kaldır", Undo = "Geri al", Guard = "Koru",
         Rotate = "Çevir", Mirror = "Ayna", Up = "Yukarı", Down = "Aşağı", Left = "Sol", Right = "Sağ", Away = "Uzak", Near = "Yakın", Spot = "Yeri", Share = "Paylaş",
         ["Find the fastest speed"] = "En hızlı ayarı bul", ["Language: English"] = "Dil: Türkçe",
@@ -128,11 +128,17 @@ do
         { "^Delete the save (\".-\")%? Press X again%.", "%1 kaydı silinsin mi? Tekrar X'e bas." }, { "^Save deleted%.", "Kayıt silindi." }, { "^Saved (\".-\"): (%d+) blocks%.", "%1 kaydedildi: %2 blok." }, { "(%d+) odd%-shaped ones were skipped%.", "%1 garip şekilli blok atlandı." },
         { "^Click a name to place it in front of you, or Spot for where it stood%. Spot on Last build continues it%.", "Önüne koymak için isme, eski yerine koymak için Yeri'ne bas. Son yapı'nın Yeri düğmesi ona devam eder." },
         -- decals
-        { "^Searching%.%.%.", "Aranıyor..." }, { "^Page (%d+): (%d+) decals found%. Click one to import it%.", "Sayfa %1: %2 decal bulundu. Açmak için birine tıkla." }, { "^No more results%.", "Başka sonuç yok." },
+        { "^Searching%.%.%.", "Aranıyor..." }, { "^No more results%.", "Başka sonuç yok." },
         { "^Nothing found%. Try other words%.", "Hiçbir şey bulunamadı. Başka kelimeler dene." }, { "^Type what you're looking for in the box first%.", "Önce kutuya ne aradığını yaz." },
         { "^The search didn't work%. Your executor may not be allowed to ask Roblox%.", "Arama çalışmadı. Executor'ının Roblox'a sormasına izin olmayabilir." },
         { "^Loading your decals%.%.%.", "Decallerin yükleniyor..." }, { "^(%d+) decals%. Click one to import it%.", "%1 decal. Açmak için birine tıkla." }, { "^You don't have any decals%.", "Hiç decalin yok." },
-        { "^Can't see your inventory%. Set Inventory to Everyone in Roblox privacy settings, then press My decals%.", "Envanterin görünmüyor. Roblox gizlilik ayarlarında Envanter'i Herkes yap, sonra Decallerim'e bas." },
+        { "^Page (%d+): (%d+) decals found%. Click one to import it%.", "Sayfa %1: %2 decal bulundu. Açmak için birine tıkla." },
+        { "^Loading your meshes%.%.%.", "Meshlerin yükleniyor..." }, { "^(%d+) meshes%. Click one to import it%.", "%1 mesh. Açmak için birine tıkla." }, { "^You don't have any meshes%.", "Hiç meshin yok." },
+        { "^Page (%d+): (%d+) meshes found%. Click one to import it%.", "Sayfa %1: %2 mesh bulundu. Açmak için birine tıkla." },
+        { "^Loading your models%.%.%.", "Modellerin yükleniyor..." }, { "^(%d+) models%. Click one to import it%.", "%1 model. Açmak için birine tıkla." }, { "^You don't have any models%.", "Hiç modelin yok." },
+        { "^Page (%d+): (%d+) models found%. Click one to import it%.", "Sayfa %1: %2 model bulundu. Açmak için birine tıkla." },
+        { "^Can't see your inventory%. Set Inventory to Everyone in Roblox privacy settings, then try again%.", "Envanterin görünmüyor. Roblox gizlilik ayarlarında Envanter'i Herkes yap, sonra tekrar dene." },
+        { "That mesh can't be read, so this is only its picture%.", "Bu mesh okunamıyor, bu yüzden sadece resmi." },
         -- speed test
         { "^Speed test (%d) of (%d) %(Old%): ", "Hız testi %1/%2 (Eski): " }, { "^Speed test (%d) of (%d) %(Normal%): ", "Hız testi %1/%2 (Normal): " }, { "^Speed test (%d) of (%d) %(Fast%): ", "Hız testi %1/%2 (Hızlı): " },
         { "^Speed test stopped%.", "Hız testi durdu." }, { "There are blocks here%. Walk to an empty flat spot and try again%.", "Burada bloklar var. Boş ve düz bir yere gidip tekrar dene." },
@@ -357,8 +363,10 @@ local saveList = scroller(96)
 local wipeB = btn("Delete everything I built", BAD, body)
 new("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingLeft = UDim.new(0, 2), PaddingBottom = UDim.new(0, 4) }, saveList)
 new("UIListLayout", { Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder }, saveList)
+more.kinds = {} -- what the search looks for -> button
+tabRows.kinds, more.kinds.Decals, more.kinds.Meshes, more.kinds.Models = buttons({ "Decals", "Meshes", "Models" }, 10)
 more.search = round(new("TextBox", {
-    Size = UDim2.new(1, 0, 0, ROW), BackgroundColor3 = PANEL, BorderSizePixel = 0, Text = "", PlaceholderText = "Search decals...",
+    Size = UDim2.new(1, 0, 0, ROW), BackgroundColor3 = PANEL, BorderSizePixel = 0, Text = "", PlaceholderText = "Search...",
     PlaceholderColor3 = Color3.fromRGB(140, 140, 155), TextColor3 = TEXT, Font = Enum.Font.Gotham, TextSize = 12,
     ClearTextOnFocus = false, LayoutOrder = nxt(),
 }, body), 6)
@@ -445,7 +453,7 @@ local function setTab(name)
     local extra = name == "More"
     for o, visible in {
         [idBox] = id, [textBox] = text, [colorRow] = text or shapes, [colorRow2] = text or shapes, [shapeList] = shapes,
-        [more.search] = decals, [tabRows.decals] = decals, [list] = decals, [saveBox] = saves, [saveB] = saves, [more.copy] = saves, [saveList] = saves, [wipeB] = saves, [more.test] = extra, [more.row1] = extra, [more.row2] = extra, [more.reply] = extra,
+        [tabRows.kinds] = decals, [more.search] = decals, [tabRows.decals] = decals, [list] = decals, [saveBox] = saves, [saveB] = saves, [more.copy] = saves, [saveList] = saves, [wipeB] = saves, [more.test] = extra, [more.row1] = extra, [more.row2] = extra, [more.reply] = extra,
         [tabRows.size] = id or text or shapes, [sizeBox] = id or shapes, [dirB] = id or text, [tabRows.look] = id or text, [detailB] = id, [bgB] = id, [more.letters] = text, [more.frameRow] = id, [tabRows.thick] = id or text, [styleB] = id, [boardB] = text,
         [importB] = id or text, [dirB.Parent] = not decals, [tabRows.build] = not decals, [tabRows.move] = not decals and not extra, [tabRows.nudge] = not decals and not extra, [tabRows.slide] = not decals and not extra,
     } do o.Visible = visible end
@@ -1286,6 +1294,8 @@ local function texReader(s)
     return texCache[id] or nil
 end
 
+C.texReader = texReader
+
 -- adds the real triangles of a mesh asset. place(position, center, meshSize) -> world position
 function addMesh(tris, id, place, color, tex)
     local em = S.AssetService:CreateEditableMeshAsync(Content.fromAssetId(id))
@@ -1391,7 +1401,8 @@ function readParts(parts, n)
         local id = p:IsA("MeshPart") and texId(p.MeshId) or isFile and texId(special.MeshId)
         local done = false
         if id then
-            local tex = texReader(isFile and special.TextureId or p.TextureID)
+            local skin = p:FindFirstChildOfClass("SurfaceAppearance") -- newer meshes have their colors in here
+            local tex = texReader(isFile and special.TextureId or p.TextureID) or skin and texReader(skin.ColorMap) or nil
             local cf, sz = p.CFrame, p.Size
             done = pcall(addMesh, tris, id, function(v, mid, e)
                 if isFile then return cf * (v * special.Scale + special.Offset) end
@@ -4023,7 +4034,7 @@ end
 --JOBS-END
 
 ---------------------------------------------------------------- decals tab
-local loadRecent, addRecent, fetchDecals
+local loadRecent, addRecent, fetchMine
 do
 local RECENT = "BluePrintRecent.json"
 function loadRecent()
@@ -4052,23 +4063,33 @@ local function getJson(url)
     return ok and type(res) == "table" and res.StatusCode == 200 and read(res.Body) or nil
 end
 
--- searches the Creator Store. page: from 0. Calls add(id, name) for each decal; returns how many there are in total, or nil when no way to search worked
-function C.searchDecals(words, page, add)
-    local q = S.HttpService:UrlEncode(words)
-    local d = getJson(("https://apis.roblox.com/toolbox-service/v2/assets:search?searchCategoryType=Decal&query=%s&maxPageSize=30&pageNumber=%d&includeOnlyVerifiedCreators=false"):format(q, page))
+-- what can be searched: Roblox's number for it, its name in the Creator Store, and how the game itself can search for it
+local KINDS = { Decals = { 13, "Decal", "GetFreeDecalsAsync" }, Meshes = { 40, "MeshPart" }, Models = { 10, "Model", "GetFreeModelsAsync" } }
+C.meshes = {} -- ID of a mesh that was found -> { the ID of its shape, the ID of its picture }
+
+-- searches the Creator Store. page: from 0. Calls add(id, name) for each one; returns how many there are in total, or nil when no way to search worked
+function C.searchStore(kind, words, page, add)
+    local k, q = KINDS[kind], S.HttpService:UrlEncode(words)
+    local d = getJson(("https://apis.roblox.com/toolbox-service/v2/assets:search?searchCategoryType=%s&query=%s&maxPageSize=30&pageNumber=%d&includeOnlyVerifiedCreators=false"):format(k[2], q, page))
     if d and type(d.creatorStoreAssets) == "table" then
         for _, a in d.creatorStoreAssets do
-            if type(a) == "table" and type(a.asset) == "table" then add(tonumber(a.asset.id), a.asset.name) end
+            a = type(a) == "table" and a.asset
+            local id = type(a) == "table" and tonumber(a.id)
+            if id then
+                if tonumber(a.meshId) then C.meshes[id] = { tonumber(a.meshId), tonumber(a.textureId) } end
+                add(id, a.name)
+            end
         end
         return tonumber(d.totalResults) or 0
     end
-    d = getJson(("https://apis.roblox.com/toolbox-service/v1/marketplace/13?limit=30&pageNumber=%d&keyword=%s&includeOnlyVerifiedCreators=false"):format(page, q))
+    d = getJson(("https://apis.roblox.com/toolbox-service/v1/marketplace/%d?limit=30&pageNumber=%d&keyword=%s&includeOnlyVerifiedCreators=false"):format(k[1], page, q))
     if d and type(d.data) == "table" then
         for _, a in d.data do add(tonumber(a.id), a.name) end
         return tonumber(d.totalResults) or #d.data
     end
+    if not k[3] then return nil end
     -- no web requests to Roblox allowed: the game itself can search too, but finds less
-    local ok, found = pcall(function() return S.InsertService:GetFreeDecalsAsync(words, page) end)
+    local ok, found = pcall(function() return S.InsertService[k[3]](S.InsertService, words, page) end)
     found = ok and type(found) == "table" and (found[1] or found)
     if not found or type(found.Results) ~= "table" then return nil end
     local n = 0
@@ -4079,19 +4100,19 @@ function C.searchDecals(words, page, add)
     return math.max(tonumber(found.TotalCount) or 0, n)
 end
 
--- calls add(id, name) for each decal; returns false if Roblox wouldn't show your inventory
-function fetchDecals(add)
-    local open, cursor = false, ""
+-- calls add(id, name) for each one you own; returns false if Roblox wouldn't show your inventory
+function fetchMine(kind, add)
+    local open, cursor, number = false, "", KINDS[kind][1]
     for _ = 1, 5 do
-        local d = getJson(("https://inventory.roblox.com/v2/users/%d/inventory/13?limit=100&sortOrder=Desc&cursor=%s"):format(LP.UserId, S.HttpService:UrlEncode(cursor)))
+        local d = getJson(("https://inventory.roblox.com/v2/users/%d/inventory/%d?limit=100&sortOrder=Desc&cursor=%s"):format(LP.UserId, number, S.HttpService:UrlEncode(cursor)))
         if not d or type(d.data) ~= "table" then break end
         open = true
         for _, a in d.data do add(tonumber(a.assetId), a.assetName) end
         cursor = d.nextPageCursor
         if type(cursor) ~= "string" or cursor == "" then break end
     end
-    if not open then -- private inventory: decals you published on the Creator Store still show up
-        local d = getJson(("https://apis.roblox.com/toolbox-service/v1/marketplace/13?limit=100&creatorTargetId=%d&creatorType=1"):format(LP.UserId))
+    if not open then -- private inventory: what you published on the Creator Store still shows up
+        local d = getJson(("https://apis.roblox.com/toolbox-service/v1/marketplace/%d?limit=100&creatorTargetId=%d&creatorType=1"):format(number, LP.UserId))
         for _, a in d and type(d.data) == "table" and d.data or {} do add(tonumber(a.id)) end
     end
     return open
@@ -4177,12 +4198,12 @@ local function read(text, n)
     local why = tostring(sample)
     if kind == "unknown" then
         st("Not a readable image, trying it as a mesh...")
-        local tris = {}
-        if pcall(addMesh, tris, id, function(v) return v end, PLATE) then return voxelize(tris, {}, n), nil, id end
+        local tris, known = {}, C.meshes[id] or {}
+        if pcall(addMesh, tris, known[1] or id, function(v) return v end, PLATE, C.texReader(known[2])) then return voxelize(tris, {}, n), nil, id end
     end
     st("Using Roblox's preview picture...")
     ok, sample, W, H = pcall(openThumbnail, id)
-    if ok then return readGrid(n, sample, W, H), nil, id end
+    if ok then return readGrid(n, sample, W, H), C.meshes[id] and "That mesh can't be read, so this is only its picture." or nil, id end
     warn("[BluePrint] can't read " .. id .. ": " .. why .. " / " .. tostring(sample))
     error("Can't read this ID: " .. tostring(sample), 0)
 end
@@ -4353,7 +4374,7 @@ saveB.Activated:Connect(function() keep(nil, "You haven't built anything on this
 more.copy.Activated:Connect(function() keep(nearBricks, "There's no build within 30 studs of you.") end)
 
 loaded = false
-local turn, words, page = 0, "", 0 -- turn: goes up with every new list, so a slow answer never ends up in the wrong one
+local turn, words, page, kind = 0, "", 0, "Decals" -- turn: goes up with every new list, so a slow answer never ends up in the wrong one
 local seen, count
 local function newList()
     turn += 1
@@ -4374,7 +4395,7 @@ local function adder(mine)
             BackgroundColor3 = BG, BorderSizePixel = 0, LayoutOrder = count, ScaleType = Enum.ScaleType.Fit,
             Image = ("rbxthumb://type=Asset&id=%d&w=150&h=150"):format(id),
         }, list), 5)
-        b.MouseEnter:Connect(function() if not busy then st(("%s (%d)"):format(name or "Decal", id)) end end)
+        b.MouseEnter:Connect(function() if not busy then st(("%s (%d)"):format(name or "ID", id)) end end)
         b.Activated:Connect(function()
             if busy then return st("Wait for the current job, or press Stop on the ID tab.", WARN) end
             idBox.Text = tostring(id)
@@ -4384,20 +4405,20 @@ local function adder(mine)
     end
 end
 
-function showDecals()
-    local mine = newList()
+function showDecals() -- your own decals, meshes or models
+    local mine, what = newList(), kind:lower()
     words = ""
     more.next.Visible = false
     local add = adder(mine)
-    if not busy then st("Loading your decals...") end
+    if not busy then st(("Loading your %s..."):format(what)) end
     local ok, open = pcall(function()
-        for _, id in loadRecent() do add(tonumber(id), "Recent") end
-        return fetchDecals(add)
+        for _, id in kind == "Decals" and loadRecent() or {} do add(tonumber(id), "Recent") end
+        return fetchMine(kind, add)
     end)
     if busy or mine ~= turn then return end
     if not ok then st("Error: " .. tostring(open), BAD)
-    elseif open then st(count > 0 and ("%d decals. Click one to import it."):format(count) or "You don't have any decals.", GOOD)
-    else st("Can't see your inventory. Set Inventory to Everyone in Roblox privacy settings, then press My decals.", WARN) end
+    elseif open then st((count > 0 and "%d %s. Click one to import it." or "You don't have any %s."):format(table.unpack(count > 0 and { count, what } or { what })), GOOD)
+    else st("Can't see your inventory. Set Inventory to Everyone in Roblox privacy settings, then try again.", WARN) end
 end
 
 local function search(text, from)
@@ -4405,14 +4426,14 @@ local function search(text, from)
     words, page = text, from
     more.next.Visible = false
     if not busy then st("Searching...") end
-    local ok, total = pcall(C.searchDecals, text, from, adder(mine))
+    local ok, total = pcall(C.searchStore, kind, text, from, adder(mine))
     if mine ~= turn or not gui.Parent then return end
     local all = ok and total and from * 30 + count < total and count > 0
     more.next.Visible = all and true or false
     if busy then return end
     if not ok or not total then st("The search didn't work. Your executor may not be allowed to ask Roblox.", BAD)
     elseif count == 0 then st(from > 0 and "No more results." or "Nothing found. Try other words.", WARN)
-    else st(("Page %d: %d decals found. Click one to import it."):format(from + 1, count), GOOD) end
+    else st(("Page %d: %d %s found. Click one to import it."):format(from + 1, count, kind:lower()), GOOD) end
 end
 local function searchBox()
     local text = more.search.Text:gsub("%s+", " "):match("^ ?(.-) ?$")
@@ -4429,6 +4450,20 @@ more.find.Activated:Connect(function()
         searchBox()
     elseif not busy then st("Type what you're looking for in the box first.", WARN) end
 end)
+local function setKind(name)
+    kind = name
+    for n, b in more.kinds do b.BackgroundColor3 = n == name and ACCENT or PANEL end
+    put(refreshB, "My " .. name:lower())
+end
+setKind("Decals")
+for n, b in more.kinds do
+    b.Activated:Connect(function()
+        if n == kind then return end
+        setKind(n)
+        words = ""
+        if more.search.Text:match("%S") then searchBox() else showDecals() end -- the same words again, but for something else
+    end)
+end
 more.next.Activated:Connect(function() if words ~= "" then search(words, page + 1) end end)
 end
 --IMPORT-END
