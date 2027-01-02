@@ -1,6 +1,6 @@
 --[[ BluePrint Auto - MuZo (direct build)
     Type a decal, image, mesh or model ID, or a link to a picture: pictures become flat grids, meshes and models become 3D grids.
-    Text tab = build words. Shapes tab = balls, hearts, towers... Decals tab = click one of your decals.
+    Text tab = build words. Shapes tab = balls, hearts, towers... Decals tab = search the Creator Store or click one of your decals.
     Saves tab = keep what you built in a file and build it again later. Right Shift hides the menu.
     Import = ghost preview in front of you. Auto = builds it with the Build/Shape/Paint tools. Stop = stop.
     Detail = fewer colors means fewer blocks and a faster build. BG = cut out a plain background.
@@ -61,7 +61,7 @@ do
     local WORDS = {
         ID = "ID", Text = "Yazı", Shapes = "Şekiller", Decals = "Decaller", Saves = "Kayıtlar", More = "Diğer",
         ["Your own chat answer"] = "Kendi sohbet cevabın", ["ID, link or build code"] = "ID, link veya yapı kodu", ["Your text (Enter = new line)"] = "Yazın (Enter = yeni satır)", ["Name for this save"] = "Kaydın adı",
-        ["My picture"] = "Resmim", ["Save everything I built"] = "Yaptığım her şeyi kaydet", ["Delete everything I built"] = "Yaptığım her şeyi sil", ["Copy the build next to me"] = "Yanımdaki yapıyı kopyala", ["Refresh my decals"] = "Decallerimi yenile",
+        ["My picture"] = "Resmim", ["Save everything I built"] = "Yaptığım her şeyi kaydet", ["Delete everything I built"] = "Yaptığım her şeyi sil", ["Copy the build next to me"] = "Yanımdaki yapıyı kopyala", ["Search decals..."] = "Decal ara...", Search = "Ara", ["My decals"] = "Decallerim", Next = "Sonraki",
         ["1. Import (preview)"] = "1. İçe aktar (önizleme)", ["2. Auto Build"] = "2. İnşa et", Stop = "Durdur", Move = "Taşı", Clear = "Kaldır", Undo = "Geri al", Guard = "Koru",
         Rotate = "Çevir", Mirror = "Ayna", Up = "Yukarı", Down = "Aşağı", Left = "Sol", Right = "Sağ", Away = "Uzak", Near = "Yakın", Spot = "Yeri", Share = "Paylaş",
         ["Find the fastest speed"] = "En hızlı ayarı bul", ["Language: English"] = "Dil: Türkçe",
@@ -128,8 +128,11 @@ do
         { "^Delete the save (\".-\")%? Press X again%.", "%1 kaydı silinsin mi? Tekrar X'e bas." }, { "^Save deleted%.", "Kayıt silindi." }, { "^Saved (\".-\"): (%d+) blocks%.", "%1 kaydedildi: %2 blok." }, { "(%d+) odd%-shaped ones were skipped%.", "%1 garip şekilli blok atlandı." },
         { "^Click a name to place it in front of you, or Spot for where it stood%. Spot on Last build continues it%.", "Önüne koymak için isme, eski yerine koymak için Yeri'ne bas. Son yapı'nın Yeri düğmesi ona devam eder." },
         -- decals
+        { "^Searching%.%.%.", "Aranıyor..." }, { "^Page (%d+): (%d+) decals found%. Click one to import it%.", "Sayfa %1: %2 decal bulundu. Açmak için birine tıkla." }, { "^No more results%.", "Başka sonuç yok." },
+        { "^Nothing found%. Try other words%.", "Hiçbir şey bulunamadı. Başka kelimeler dene." }, { "^Type what you're looking for in the box first%.", "Önce kutuya ne aradığını yaz." },
+        { "^The search didn't work%. Your executor may not be allowed to ask Roblox%.", "Arama çalışmadı. Executor'ının Roblox'a sormasına izin olmayabilir." },
         { "^Loading your decals%.%.%.", "Decallerin yükleniyor..." }, { "^(%d+) decals%. Click one to import it%.", "%1 decal. Açmak için birine tıkla." }, { "^You don't have any decals%.", "Hiç decalin yok." },
-        { "^Can't see your inventory%. Set Inventory to Everyone in Roblox privacy settings, then Refresh%.", "Envanterin görünmüyor. Roblox gizlilik ayarlarında Envanter'i Herkes yap, sonra yenile." },
+        { "^Can't see your inventory%. Set Inventory to Everyone in Roblox privacy settings, then press My decals%.", "Envanterin görünmüyor. Roblox gizlilik ayarlarında Envanter'i Herkes yap, sonra Decallerim'e bas." },
         -- speed test
         { "^Speed test (%d) of (%d) %(Old%): ", "Hız testi %1/%2 (Eski): " }, { "^Speed test (%d) of (%d) %(Normal%): ", "Hız testi %1/%2 (Normal): " }, { "^Speed test (%d) of (%d) %(Fast%): ", "Hız testi %1/%2 (Hızlı): " },
         { "^Speed test stopped%.", "Hız testi durdu." }, { "There are blocks here%. Walk to an empty flat spot and try again%.", "Burada bloklar var. Boş ve düz bir yere gidip tekrar dene." },
@@ -354,9 +357,15 @@ local saveList = scroller(96)
 local wipeB = btn("Delete everything I built", BAD, body)
 new("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingLeft = UDim.new(0, 2), PaddingBottom = UDim.new(0, 4) }, saveList)
 new("UIListLayout", { Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder }, saveList)
-local refreshB = btn("Refresh my decals", PANEL, body)
+more.search = round(new("TextBox", {
+    Size = UDim2.new(1, 0, 0, ROW), BackgroundColor3 = PANEL, BorderSizePixel = 0, Text = "", PlaceholderText = "Search decals...",
+    PlaceholderColor3 = Color3.fromRGB(140, 140, 155), TextColor3 = TEXT, Font = Enum.Font.Gotham, TextSize = 12,
+    ClearTextOnFocus = false, LayoutOrder = nxt(),
+}, body), 6)
+local refreshB
+tabRows.decals, more.find, refreshB, more.next = buttons({ "Search", "My decals", "Next" }, 10)
 local list = scroller(190)
-new("UIGridLayout", { CellSize = UDim2.fromOffset(46, 46), CellPadding = UDim2.fromOffset(4, 4), SortOrder = Enum.SortOrder.LayoutOrder }, list)
+new("UIGridLayout", { CellSize = UDim2.fromOffset(53, 53), CellPadding = UDim2.fromOffset(4, 4), SortOrder = Enum.SortOrder.LayoutOrder }, list)
 
 local r = row()
 tabRows.size = r
@@ -408,7 +417,7 @@ if C.mobile then -- long messages get smaller letters instead of more lines
 end
 
 put(statusL, statusL.Text)
-for _, o in { idBox, textBox, saveBox, more.reply } do put(o, o.PlaceholderText, "PlaceholderText") end
+for _, o in { idBox, textBox, saveBox, more.reply, more.search } do put(o, o.PlaceholderText, "PlaceholderText") end
 
 local function st(text, col)
     put(statusL, text)
@@ -436,7 +445,7 @@ local function setTab(name)
     local extra = name == "More"
     for o, visible in {
         [idBox] = id, [textBox] = text, [colorRow] = text or shapes, [colorRow2] = text or shapes, [shapeList] = shapes,
-        [refreshB] = decals, [list] = decals, [saveBox] = saves, [saveB] = saves, [more.copy] = saves, [saveList] = saves, [wipeB] = saves, [more.test] = extra, [more.row1] = extra, [more.row2] = extra, [more.reply] = extra,
+        [more.search] = decals, [tabRows.decals] = decals, [list] = decals, [saveBox] = saves, [saveB] = saves, [more.copy] = saves, [saveList] = saves, [wipeB] = saves, [more.test] = extra, [more.row1] = extra, [more.row2] = extra, [more.reply] = extra,
         [tabRows.size] = id or text or shapes, [sizeBox] = id or shapes, [dirB] = id or text, [tabRows.look] = id or text, [detailB] = id, [bgB] = id, [more.letters] = text, [more.frameRow] = id, [tabRows.thick] = id or text, [styleB] = id, [boardB] = text,
         [importB] = id or text, [dirB.Parent] = not decals, [tabRows.build] = not decals, [tabRows.move] = not decals and not extra, [tabRows.nudge] = not decals and not extra, [tabRows.slide] = not decals and not extra,
     } do o.Visible = visible end
@@ -4030,10 +4039,44 @@ function addRecent(id)
 end
 
 local function getJson(url)
+    local function read(text)
+        local good, data = pcall(function() return S.HttpService:JSONDecode(text) end)
+        return good and type(data) == "table" and not data.errors and data or nil
+    end
     local ok, res = pcall(function() return game:HttpGet(url) end)
-    if not ok then return nil end
-    local good, data = pcall(function() return S.HttpService:JSONDecode(res) end)
-    return good and type(data) == "table" and data or nil
+    local data = ok and read(res)
+    if data then return data end
+    local req = request or http_request or (syn and syn.request) -- some executors only let this one talk to Roblox
+    if not req then return nil end
+    ok, res = pcall(req, { Url = url, Method = "GET" })
+    return ok and type(res) == "table" and res.StatusCode == 200 and read(res.Body) or nil
+end
+
+-- searches the Creator Store. page: from 0. Calls add(id, name) for each decal; returns how many there are in total, or nil when no way to search worked
+function C.searchDecals(words, page, add)
+    local q = S.HttpService:UrlEncode(words)
+    local d = getJson(("https://apis.roblox.com/toolbox-service/v2/assets:search?searchCategoryType=Decal&query=%s&maxPageSize=30&pageNumber=%d&includeOnlyVerifiedCreators=false"):format(q, page))
+    if d and type(d.creatorStoreAssets) == "table" then
+        for _, a in d.creatorStoreAssets do
+            if type(a) == "table" and type(a.asset) == "table" then add(tonumber(a.asset.id), a.asset.name) end
+        end
+        return tonumber(d.totalResults) or 0
+    end
+    d = getJson(("https://apis.roblox.com/toolbox-service/v1/marketplace/13?limit=30&pageNumber=%d&keyword=%s&includeOnlyVerifiedCreators=false"):format(page, q))
+    if d and type(d.data) == "table" then
+        for _, a in d.data do add(tonumber(a.id), a.name) end
+        return tonumber(d.totalResults) or #d.data
+    end
+    -- no web requests to Roblox allowed: the game itself can search too, but finds less
+    local ok, found = pcall(function() return S.InsertService:GetFreeDecalsAsync(words, page) end)
+    found = ok and type(found) == "table" and (found[1] or found)
+    if not found or type(found.Results) ~= "table" then return nil end
+    local n = 0
+    for _, a in found.Results do
+        add(tonumber(a.AssetId), a.Name)
+        n += 1
+    end
+    return math.max(tonumber(found.TotalCount) or 0, n)
 end
 
 -- calls add(id, name) for each decal; returns false if Roblox wouldn't show your inventory
@@ -4309,17 +4352,22 @@ end
 saveB.Activated:Connect(function() keep(nil, "You haven't built anything on this server yet.") end)
 more.copy.Activated:Connect(function() keep(nearBricks, "There's no build within 30 studs of you.") end)
 
-local loading = false
 loaded = false
-function showDecals()
-    if loading then return end
-    loading, loaded = true, true
+local turn, words, page = 0, "", 0 -- turn: goes up with every new list, so a slow answer never ends up in the wrong one
+local seen, count
+local function newList()
+    turn += 1
+    loaded, seen, count = true, {}, 0
     for _, o in list:GetChildren() do
         if o:IsA("GuiButton") then o:Destroy() end
     end
-    local seen, count = {}, 0
-    local function add(id, name)
-        if not id or seen[id] or not gui.Parent then return end
+    list.CanvasPosition = Vector2.zero
+    return turn
+end
+-- returns add(id, name), which puts a picture in the list
+local function adder(mine)
+    return function(id, name)
+        if mine ~= turn or not id or seen[id] or not gui.Parent then return end
         seen[id] = true
         count += 1
         local b = round(new("ImageButton", {
@@ -4334,17 +4382,54 @@ function showDecals()
             import()
         end)
     end
+end
+
+function showDecals()
+    local mine = newList()
+    words = ""
+    more.next.Visible = false
+    local add = adder(mine)
     if not busy then st("Loading your decals...") end
     local ok, open = pcall(function()
         for _, id in loadRecent() do add(tonumber(id), "Recent") end
         return fetchDecals(add)
     end)
-    loading = false
-    if busy then return end
+    if busy or mine ~= turn then return end
     if not ok then st("Error: " .. tostring(open), BAD)
     elseif open then st(count > 0 and ("%d decals. Click one to import it."):format(count) or "You don't have any decals.", GOOD)
-    else st("Can't see your inventory. Set Inventory to Everyone in Roblox privacy settings, then Refresh.", WARN) end
+    else st("Can't see your inventory. Set Inventory to Everyone in Roblox privacy settings, then press My decals.", WARN) end
 end
+
+local function search(text, from)
+    local mine = newList()
+    words, page = text, from
+    more.next.Visible = false
+    if not busy then st("Searching...") end
+    local ok, total = pcall(C.searchDecals, text, from, adder(mine))
+    if mine ~= turn or not gui.Parent then return end
+    local all = ok and total and from * 30 + count < total and count > 0
+    more.next.Visible = all and true or false
+    if busy then return end
+    if not ok or not total then st("The search didn't work. Your executor may not be allowed to ask Roblox.", BAD)
+    elseif count == 0 then st(from > 0 and "No more results." or "Nothing found. Try other words.", WARN)
+    else st(("Page %d: %d decals found. Click one to import it."):format(from + 1, count), GOOD) end
+end
+local function searchBox()
+    local text = more.search.Text:gsub("%s+", " "):match("^ ?(.-) ?$")
+    if text == "" then
+        if words ~= "" then showDecals() end -- emptied: back to your own decals
+    elseif text ~= words then
+        search(text, 0)
+    end
+end
+more.search.FocusLost:Connect(searchBox) -- Enter, or just clicking somewhere else
+more.find.Activated:Connect(function()
+    if more.search.Text:match("%S") then
+        if page > 0 then words = "" end -- pressed again on a later page: back to the first one
+        searchBox()
+    elseif not busy then st("Type what you're looking for in the box first.", WARN) end
+end)
+more.next.Activated:Connect(function() if words ~= "" then search(words, page + 1) end end)
 end
 --IMPORT-END
 
@@ -4361,7 +4446,10 @@ for n, t in tabs do
         end
     end)
 end
-refreshB.Activated:Connect(showDecals)
+refreshB.Activated:Connect(function()
+    more.search.Text = ""
+    showDecals()
+end)
 
 -- settings are remembered between runs (when the executor can save files)
 local SETTINGS = "BluePrintSettings.json"

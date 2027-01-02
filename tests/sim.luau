@@ -269,6 +269,7 @@ local function world(file, opt)
             CreateEditableMeshAsync = function(_, id) error("no access to mesh " .. tostring(id)) end,
         },
     }
+    services.InsertService = { GetFreeDecalsAsync = function(_, words, page) T.wait(0.1) if not opt.free then error("no") end return { { TotalCount = 21, Results = opt.free(words, page) } } end }
     local chats, said, others = { Me = {}, Admin = {} }, {}, { me, { Name = "Admin", DisplayName = "Admin", UserId = 5 } }
     for _, player in others do player.Chatted = sig(chats[player.Name]) end
     services.Players.GetPlayers = function() return others end
@@ -290,7 +291,7 @@ return { C = C, toBlocks = toBlocks, makeBlocks = makeBlocks, voxBlocks = voxBlo
     report = function() return report end, guardOn = function() return guard end, patrol = patrol, learned = learned, run = runBuild, remove = runRemove, stop = function(v) stop = v end, up = function(v) upright = v end,
     state = function() return { busy = busy, status = statusL.Text, grid = lastGrid, base = lastBase, model = model, size = size, n = curN, raw = lastRaw } end,
     ui = { id = idBox, text = textBox, sizes = sizes, sizeBox = sizeBox, import = importB, auto = autoB, stop = stopB, undo = undoB, move = moveB, clear = clearB,
-        rotate = rotateB, up = upB, down = downB, dir = dirB, speed = speedB, detail = detailB, bg = bgB, tabs = tabs, list = list, saveBox = saveBox, save = saveB, more = more, status = statusL, mirror = mirrorB, copies = copiesB, guard = guardB, hex = hexBox, picture = pictureB, wipe = wipeB, board = boardB, saves = saveList, shapes = shapeList, thick = thickB, style = styleB, left = leftB, right = rightB, far = farB, near = nearB, main = main, body = body, foot = foot, scale = scale, gui = gui, close = closeB, bar = bar, fill = fill, swatches = colorRow } }]]
+        rotate = rotateB, up = upB, down = downB, dir = dirB, speed = speedB, detail = detailB, bg = bgB, tabs = tabs, list = list, refresh = refreshB, saveBox = saveBox, save = saveB, more = more, status = statusL, mirror = mirrorB, copies = copiesB, guard = guardB, hex = hexBox, picture = pictureB, wipe = wipeB, board = boardB, saves = saveList, shapes = shapeList, thick = thickB, style = styleB, left = leftB, right = rightB, far = farB, near = nearB, main = main, body = body, foot = foot, scale = scale, gui = gui, close = closeB, bar = bar, fill = fill, swatches = colorRow } }]]
     local W = { said = said, chat = function(name, text) for f in chats[name] do f(text) end end,
         clearinv = function() for _, t in tools do t.Parent = nil end end, giveTools = function() for _, t in tools do t.Parent = bp end end,
         stats = stats, all = all, me = me, hum = hum, hrp = hrp, respawn = spawnChar, at = at, files = files, ws = ws, gui = gui, wait = T.wait, now = function() return now end }
