@@ -8,6 +8,7 @@ local cases = {
     { "tool cooldown .02", { ping = .05, toolcd = .02 } }, { "tool cooldown .05", { ping = .05, toolcd = .05 } }, { "tool cooldown .1", { ping = .05, toolcd = .1 } },
     { "reach 9", { ping = .05, reach = 9 } }, { "reach 10", { ping = .05, reach = 10 } }, { "reach 12", { ping = .05, reach = 12 } },
     { "reach 10 + cooldown", { ping = .05, reach = 10, cooldown = .05 } }, { "new brick on resize", { ping = .05, replace = true } },
+    { "blocks up to 8", { ping = .05, cap = 8 } }, { "blocks up to 10", { ping = .05, cap = 10 } }, { "reach 20", { ping = .05, reach = 20 } },
 }
 local OLD = { workers = 4, rate = math.huge, burst = false }
 local bad = 0

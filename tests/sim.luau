@@ -82,7 +82,7 @@ local function world(file, opt)
             stats[kind] = now
         end
         if opt.loss and rand() < opt.loss then stats.dropped += 1 return end
-        local tgt = kind == "Build" and a[3] or (typeof(a[1]) == "table" and a[1].Position)
+        local tgt = kind == "Build" and a[3] or (typeof(a[1]) == "table" and (a[1].SPos or a[1].Position))
         if opt.reach and tgt and (tgt - srvPos).Magnitude > opt.reach then stats.dropped += 1 return end
         local reply = now + opt.ping / 2
         if kind == "Build" then
@@ -98,6 +98,7 @@ local function world(file, opt)
             local b = a[1]
             if opt.cooldown and b.last and now - b.last < opt.cooldown then stats.dropped += 1 return end
             b.last = now
+            if opt.cap then local s = b.SSize local has = a[2] == "R" and s.X or a[2] == "T" and s.Y or s.Z if has >= opt.cap then return end end
             local d = a[2] == "R" and V3.new(1, 0, 0) or a[2] == "T" and V3.new(0, 1, 0) or V3.new(0, 0, 1)
             local p, s = b.SPos + d / 2, b.SSize + d
             if opt.replace then

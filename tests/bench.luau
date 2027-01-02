@@ -22,7 +22,7 @@ for y = 0, 19 do for z = 0, 19 do for x = 0, 19 do
     local r = math.sqrt((x - 9.5) ^ 2 + (y - 9.5) ^ 2 + (z - 9.5) ^ 2)
     if r < 10 and r > 8.6 then vox[(y * 20 + z) * 20 + x + 1] = y > 9 and C3.fromRGB(200, 40, 40) or C3.fromRGB(240, 240, 240) end
 end end end
-local FAST = { workers = 32, rate = 250 }
+local FAST = { workers = 48, rate = 600 }
 local ideal = { ping = .1, jitter = .02 }
 local function normal(name, opt, g, n, set)
     case(name, SCRIPT, opt, g, n, set)
@@ -42,14 +42,14 @@ normal("resize cooldown", { ping = .1, cooldown = .1 }, logo32, 32)
 normal("reach 12", { ping = .1, reach = 12 }, logo32, 32)
 normal("bricks replaced", { ping = .1, replace = true }, logo32, 32)
 normal("3% loss", { ping = .1, loss = .03 }, photo32, 32)
-normal("respawn at 3s", ideal, logo32, 32, function(W) W.at(3, function() W.hum.Health = 0 end) W.at(8, function() W.respawn() W.hum.Health = 100 end) end)
+normal("respawn at 1s", ideal, logo32, 32, function(W) W.at(1, function() W.hum.Health = 0 end) W.at(6, function() W.respawn() W.hum.Health = 100 end) end)
 
 do -- press Stop mid-build, then Auto Build again
     local W = M.world(SCRIPT, ideal)
     local blocks, d1, d2, f2
     W.go(function() blocks = W.api.toBlocks(photo32, 32, base) end)
     local want = table.clone(blocks)
-    W.at(6, function() W.api.stop(true) end)
+    W.at(3, function() W.api.stop(true) end)
     local t1 = W.go(function() d1 = W.api.run(blocks, function() end) end)
     W.api.stop(false)
     W.go(function() blocks = W.api.toBlocks(photo32, 32, base) end)

@@ -15,9 +15,9 @@ local C = {
     merge = true,    -- same color neighbors become one bigger block
     snap = 8,        -- color rounding so merging works better (1 = exact)
     meshSnap = 24,   -- same, for meshes (textures have more noise)
-    maxSide = 8,     -- longest merged block (lower it if big blocks fail)
-    workers = 16,    -- most blocks built at the same time (it slows down by itself if the server drops some)
-    rate = 200,      -- most tool actions sent per second
+    maxSide = 16,    -- longest merged block (servers that don't allow that are noticed, see learned.side)
+    workers = 24,    -- most blocks built at the same time (it slows down by itself if the server drops some)
+    rate = 400,      -- most tool actions sent per second. It starts at half of that, and only goes up while nothing gets lost
     burst = true,    -- send all resizes of a block at once instead of waiting for each one
     delay = 0,       -- pause after each block
     retries = 5,     -- extra passes over failed blocks
@@ -1003,7 +1003,7 @@ local function toBlocks(g, n, b)
     end
 
     -- A block of w x d takes w + d actions, so the sizes that cover the most studs per action are cut out first
-    local side, sizes = C.merge and C.maxSide or 1, {}
+    local side, sizes = C.merge and math.min(C.maxSide, C.longest()) or 1, {}
     for w = 1, side do
         for d = 1, side do table.insert(sizes, { w, d, w * d / (w + d) }) end
     end
@@ -1155,8 +1155,8 @@ local function voxelize(tris, points, n)
 end
 
 -- 3D grid -> merged blocks in front of you, with the mesh's front facing you
-local function voxBlocks(vox, b)
-    local W, H, D, max = vox.W, vox.H, vox.D, C.merge and C.maxSide or 1
+local function voxMerge(vox, b, max)
+    local W, H, D = vox.W, vox.H, vox.D
     local keys, colors = {}, {}
     for i = 1, W * H * D do
         if vox[i] then
@@ -1235,6 +1235,25 @@ local function voxBlocks(vox, b)
         end
     end end end end
     return out
+end
+-- big blocks save a lot on walls and floors but cost more on round things, so both are tried and the one with the fewest actions wins
+local function voxBlocks(vox, b)
+    local max = C.merge and math.min(C.maxSide, C.longest()) or 1
+    local function merge(side) -- also counts the actions, and how many of them are for blocks that are as long as they can be
+        local out, actions, full = voxMerge(vox, b, side), 0, 0
+        for _, k in out do
+            local n = k.size.X + k.size.Y + k.size.Z - 1
+            actions += n
+            if math.max(k.size.X, k.size.Y, k.size.Z) >= side then full += n end
+        end
+        return out, actions, full
+    end
+    local best, least, full = merge(math.min(max, 8))
+    if max > 8 and full > least * 0.42 then -- with less than that, longer blocks never helped
+        local other, actions = merge(max)
+        if actions < least then best = other end
+    end
+    return best
 end
 --VOXEL-END
 
@@ -2480,6 +2499,7 @@ report = "" -- how the last build went, for finding out why it was slow
 -- what this server turned out to need, kept for the next build: seconds between two uses of a tool (0 = no limit),
 -- gap = between two resizes of the same block, tests = how often each tool was tested
 -- single = resizes only work one by one, rate = actions per second of all tools together (nil = no limit found),
+-- side = longest block that can be made (nil = not tried yet), wide = from how far away something was built (0 = don't count on it), clean = nothing got lost in the last build
 -- near = things close by that got lost since the script started, base = the limits as they were measured, floor = going faster than this was tried and didn't work
 learned = { reach = nil, rate = nil, near = { build = 0, shape = 0, block = 0 }, build = 0, shape = 0, brush = 0, gap = 0, single = false, base = { build = 0, shape = 0, brush = 0 }, floor = { build = 0, shape = 0, brush = 0 },
     tests = { build = 0, shape = 0, brush = 0 } }
@@ -2508,6 +2528,7 @@ pcall(function()
     local function num(n, low, high) return type(n) == "number" and n >= low and n <= high and n or nil end
     learned.reach, learned.single, learned.rate = num(v.reach, 6, 40), v.single == true, num(v.rate, 5, 1000)
     learned.gap = num(v.gap, 0, 1) or 0
+    learned.side = num(v.side, 2, 16)
     for _, name in { "build", "shape", "brush" } do
         learned[name] = num(v[name], 0, 1) or 0
         learned.base[name] = type(v.base) == "table" and num(v.base[name], 0, 1) or learned[name]
@@ -2515,6 +2536,7 @@ pcall(function()
         learned.tests[name] = num(v.tests[name], 0, 2) or 0
     end
 end)
+function C.longest() return learned.reach and 8 or learned.side or 16 end -- how long blocks can be on this server
 local TRY = { 0, 0.02, 0.035, 0.05, 0.07, 0.1, 0.13, 0.18, 0.25, 0.35, 0.5 }
 
 -- every tool gets its own pace (0-1): up while the server keeps up, down when it ignores that tool.
@@ -2523,7 +2545,7 @@ local TRY = { 0, 0.02, 0.035, 0.05, 0.07, 0.1, 0.13, 0.18, 0.25, 0.35, 0.5 }
 -- name: its limit in `learned`
 local function newPacer(all, name)
     local lastDrop, lastGood, lastUse, slot, trouble, roof = 0, 0, 0, 0, 0, 1 -- roof: the pace that was too fast last time
-    local p = { pace = C.burst and 0.6 or 1 }
+    local p = { pace = C.burst and (learned.clean and 0.9 or 0.5) or 1 }
     function p.good()
         local now = os.clock()
         -- quickly back to what worked before, then carefully further
@@ -2649,9 +2671,9 @@ function estimate(blocks)
     local actions = grows + #blocks * 2 -- place + paint + one per extra stud
     if not C.burst then return (actions * (lag() + 0.03) + #blocks * C.delay) / C.workers * 1.1 + 2 end
     -- the slowest of: all actions together, each tool on its own (when this server is known to limit it), and waiting for answers
-    local slowest = math.max(actions / (math.min(learned.rate or C.rate, C.rate) * 0.85), #blocks * (0.1 + lag() * 2) / C.workers,
+    local slowest = math.max(actions / (math.min(learned.rate or C.rate, C.rate) * 0.85), #blocks * (0.1 + lag() * 2) / (C.workers * math.clamp((0.05 + lag()) / 0.05, 1, 3)),
         #blocks * learned.build * 1.15, grows * learned.shape * 1.15, #blocks * learned.brush * 1.15)
-    return slowest + #zonesOf(blocks, C.zone, learned.reach) * (learned.reach and 0.3 or 0.2) + 1
+    return slowest + #zonesOf(blocks, C.zone, learned.reach) * (learned.reach and 0.3 or (learned.wide or 0) > 0 and 0.03 or 0.15) + 0.8
 end
 
 -- onStatus(text, part done 0-1). mine: set that gets every brick this script placed
@@ -2692,6 +2714,12 @@ function runBuild(blocks, onStatus, mine)
 
         local all = { slot = 0, rate = C.burst and math.min(learned.rate or C.rate, C.rate) or C.rate, limited = C.burst and learned.rate ~= nil, good = 0, drop = 0 }
         local build, shape, brush = newPacer(all, "build"), newPacer(all, "shape"), newPacer(all, "brush") -- Build, Shape and Paint tool
+
+        -- a tool was gone just now (you died): the block goes back in line, that says nothing about the server
+        local function gone()
+            task.wait(0.1)
+            return "hold"
+        end
 
         local function tooBig(brick, want)
             local s = brick.Size
@@ -2834,7 +2862,7 @@ function runBuild(blocks, onStatus, mine)
                     if not shape.turn() then return false, "stopped" end
                     last = os.clock()
                     local ev, hrp = getTool("Shape"), alive()
-                    if not ev or not hrp then return false, "Shape tool missing" end
+                    if not ev or not hrp then return false, gone() end
                     ours[brick] = true
                     ev:FireServer(brick, face, hrp.Position, "increase")
                     stats.sent += 1
@@ -2871,7 +2899,7 @@ function runBuild(blocks, onStatus, mine)
             if not brush.turn() then return false, "stopped" end
             local brick, ev, hrp = brickOf(block), getTool("Paint"), alive()
             if not brick then return false, "block disappeared" end
-            if not ev or not hrp then return false, "Paint tool missing" end
+            if not ev or not hrp then return false, gone() end
             ev:FireServer(brick, Enum.NormalId.Left, hrp.Position, "both 🤝", block.color, "plastic", "")
             stats.sent += 1
             painted[brick] = os.clock()
@@ -2917,7 +2945,7 @@ function runBuild(blocks, onStatus, mine)
                 if hold then return false, "hold" end
                 if not build.turn() then return false, "stopped" end
                 local ev = getTool("Build")
-                if not ev then return false, "Build tool missing" end
+                if not ev then return false, gone() end
                 block.mine = true
                 ev:FireServer(workspace.Terrain, Enum.NormalId.Top, block.corner, "detailed")
                 stats.sent += 1
@@ -2946,14 +2974,14 @@ function runBuild(blocks, onStatus, mine)
                     for try = 1, 2 do
                         if hold then return false, "hold" end
                         local wanted = sizeLeft(block)
-                        sendGrow(block)
+                        if sendGrow(block) < wanted and not stop then return false, gone() end -- you died in the middle of it
                         if not painted[brick] then sendPaint(block) end -- no need to wait for the resizes
                         if try == 1 then sent() end
                         local left = waitGrow(block)
                         note(wanted - left, 0)
-                        if left == 0 then
+                        if left == 0 and wanted > 0 then
                             shape.good()
-                            reached = math.max(reached, distance(block, z))
+                            reached = math.max(reached, math.min(distance(block, z), (block.corner - z.hover).Magnitude)) -- its middle moved while it grew, so only the nearest of the two is sure
                         end
                         if left == 0 or stop or not brickOf(block) then break end
                         -- the server skipped some, find out why
@@ -3205,8 +3233,30 @@ function runBuild(blocks, onStatus, mine)
                     reached = math.max(reached, far + 0.6)
                     break
                 elseif try == 2 then
-                    reach = math.clamp(math.min(reached + 0.5, far - 0.2, (reach or math.huge) - 0.5), 6, 40)
+                    local low, high = math.max(reached, 6), math.min(far - 0.2, 40)
+                    if not reach then -- how far exactly? Place a few blocks from straight above, each time halfway between what works and what doesn't
+                        for _ = 1, 4 do
+                            local k
+                            for _, other in blocks do
+                                if not brickOf(other) and not other.testing then k = other break end
+                            end
+                            local tool = getTool("Build")
+                            if high - low < 0.8 or not k or not tool or stop then break end
+                            local middle = (low + high) / 2
+                            fly(k.corner + Vector3.new(0, middle, 0))
+                            task.wait(0.15 + lag() * 2)
+                            k.mine = true
+                            tool:FireServer(workspace.Terrain, Enum.NormalId.Top, k.corner, "detailed")
+                            stats.sent += 1
+                            if waitFor(function() return brickOf(k) ~= nil end, math.min(patience(6, 0.5), 0.4 + lag() * 4)) then low = middle else high = middle end
+                        end
+                        reached = math.max(reached, low)
+                    end
+                    reach = math.clamp(math.min(reached + 0.5, far - 0.2, high, (reach or math.huge) - 0.5), 6, 40)
+                    local firstTime = not learned.reach
                     learned.reach, shrink = reach, true
+                    table.clear(tally) -- what got lost until now was too far away, not too fast
+                    if firstTime then suspect.build, suspect.shape, suspect.brush = 0, 0, 0 end
                 end
             end
             if current and not shrink then
@@ -3230,6 +3280,127 @@ function runBuild(blocks, onStatus, mine)
             return ", about " .. clockText((os.clock() - began) / built * (#blocks - done)) .. " left"
         end
 
+        -- cuts a block into pieces that aren't longer than most. The first piece stays in the same place, the rest is added to list
+        local function split(k, most, list)
+            local old, sz = k.size, k.size
+            local br = brickOf(k)
+            if br and (br.Size.X > most + 0.1 or br.Size.Y > most + 0.1 or br.Size.Z > most + 0.1) then return end -- already bigger than that
+            if sz.X <= most and sz.Y <= most and sz.Z <= most then return end
+            local low = k.corner - Vector3.new(0.5, 0.5, 0.5)
+            for x = 0, old.X - 1, most do for y = 0, old.Y - 1, most do for z = 0, old.Z - 1, most do
+                local from = Vector3.new(x, y, z)
+                sz = Vector3.new(math.min(most, old.X - x), math.min(most, old.Y - y), math.min(most, old.Z - z))
+                if x + y + z == 0 then
+                    k.size, k.center = sz, low + sz / 2
+                else
+                    local corner = low + from + Vector3.new(0.5, 0.5, 0.5)
+                    local e = { size = sz, center = low + from + sz / 2, corner = corner, color = k.color, key = key(corner) }
+                    table.insert(blocks, e)
+                    table.insert(list, e)
+                end
+            end end end
+        end
+        -- can blocks be longer than 8 here? One is built first to find out
+        if C.burst and not learned.side and not reach then
+            local long
+            for _, k in pending do
+                local side = math.max(k.size.X, k.size.Y, k.size.Z)
+                if side > 8 and not brickOf(k) and (not long or side > math.max(long.size.X, long.size.Y, long.size.Z)) then long = k end
+            end
+            if long and not stop then
+                local up = long.size.Y > 8
+                local z = { hover = long.corner + long.size / 4 + Vector3.new(up and 4 or 0, up and 0 or 4, 0) } -- close to both its corner and its middle, so distance can't be the problem
+                fly(z.hover)
+                task.wait(0.12 + lag())
+                local ev = getTool("Build")
+                local since = os.clock()
+                if ev and build.turn() then
+                    long.mine = true
+                    ev:FireServer(workspace.Terrain, Enum.NormalId.Top, long.corner, "detailed")
+                    stats.sent += 1
+                end
+                if waitFor(function() return brickOf(long) ~= nil end, 1 + lag() * 4) then
+                    answered(since)
+                    local first = brickOf(long)
+                    local answer, still, left = os.clock() - since, 0, sizeLeft(long)
+                    for try = 1, 5 do
+                        local wanted = left
+                        sendGrow(long)
+                        local seen = os.clock()
+                        while left > 0 and not stop and os.clock() - seen < answer * 1.5 + 0.15 do
+                            task.wait()
+                            local now = sizeLeft(long)
+                            if now < left then left, seen = now, os.clock() end
+                        end
+                        if left > 0 and brickOf(long) and brickOf(long) ~= first then -- resizing makes a new brick here: only one by one works, and long blocks take too long that way
+                            burstOn, learned.single, learned.side = false, true, 8
+                            break
+                        end
+                        if try == 1 and left > wanted * 0.4 and brickOf(long) then -- most of it ignored: too fast, or too long?
+                            local br = brickOf(long)
+                            if math.max(br.Size.X, br.Size.Y, br.Size.Z) < 7.5 then break end
+                        end
+                        still = left == wanted and still + 1 or 0
+                        if left == 0 or stop or still == 2 or not brickOf(long) then break end
+                    end
+                    local br = brickOf(long)
+                    if br and left == 0 then
+                        learned.side = 16
+                    elseif br and still == 2 then
+                        local most = 16
+                        for _, f in FACES do
+                            local has = br.Size[f[1]]
+                            if has < long.size[f[1]] - 0.1 and has > 7.5 then most = math.min(most, math.floor(has + 0.1)) end
+                        end
+                        if most < 16 then learned.side = most end
+                    end
+                end
+            end
+        end
+
+        -- Building from far away works? Then there's no need to wait at every new spot until the server knows you are there.
+        -- One block at the other end is placed to find out
+        local wide = not reach and C.burst and learned.wide or 0
+        local function far(z, from) -- the longest distance between a spot and the blocks of a zone
+            local most = 0
+            for _, k in ipairs(z) do most = math.max(most, (k.corner - from).Magnitude, (k.corner + k.size / 2 - from).Magnitude) end
+            return most
+        end
+        local function tryFar(list)
+            if not C.burst or learned.wide or reach or #list < 2 then return end
+            local from, best, most = list[1].hover, nil, 0
+            for i = 2, #list do
+                for _, k in ipairs(list[i]) do
+                    local d = (k.corner - from).Magnitude
+                    if d > most and d <= 36 and not brickOf(k) then best, most = k, d end
+                end
+            end
+            local near, off = nil, 9 -- and one at the edge of this spot: when that fails too, the distance is checked right away
+            for _, k in ipairs(list[1]) do
+                local d = (k.corner - from).Magnitude
+                if d > off and not brickOf(k) then near, off = k, d end
+            end
+            if not best then return end
+            learned.wide = 0
+            for _, k in { best, near } do
+                local ev = getTool("Build")
+                if not ev then return end
+                k.mine, k.testing = true, true
+                ev:FireServer(workspace.Terrain, Enum.NormalId.Top, k.corner, "detailed")
+                stats.sent += 1
+            end
+            task.spawn(function()
+                if waitFor(function() return brickOf(best) ~= nil end, 0.5 + lag() * 4) then
+                    wide, learned.wide = most, most
+                elseif near and near.testing and not brickOf(near) and not stop then
+                    doubt = doubt or { near, list[1] }
+                end
+                best.testing = nil
+                if near then near.testing = nil end
+            end)
+        end
+        local trouble = 0 -- what was lost when flying on without waiting started
+
         for pass = 1, C.retries + 1 do
             if #pending == 0 or stop or fatal then break end
             local failedNow, running, unsent = {}, 0, 0
@@ -3237,6 +3408,7 @@ function runBuild(blocks, onStatus, mine)
 
             local todo, current = pending, nil -- current: the zone you are at
             local function work(block, z)
+                while block.testing do task.wait() end
                 local waiting = true
                 local function sent()
                     if waiting then waiting = false unsent -= 1 end
@@ -3275,10 +3447,15 @@ function runBuild(blocks, onStatus, mine)
             end
 
             while #todo > 0 and not stop and not fatal do
+                local most = reach and 8 or learned.side or 16
+                if most < 16 then
+                    for i = 1, #todo do split(todo[i], most, todo) end
+                end
                 -- what failed is tried again from right above it: the middle of a long block can be out of reach even in a small zone
                 local list = zonesOf(todo, pass > 1 and (reach or pass > 2) and 4 or zone, reach)
                 todo, shrink = {}, false
-                for _, z in list do
+                local last -- where you were before
+                for i, z in list do
                     if stop or fatal then break end
                     local nextOne = 1
                     current = z
@@ -3291,7 +3468,12 @@ function runBuild(blocks, onStatus, mine)
                             return not mix and m.size.X + m.size.Y + m.size.Z > n.size.X + n.size.Y + n.size.Z
                         end)
                         fly(z.hover)
-                        task.wait(0.12 + lag()) -- let the server see the new position before building
+                        if wide > 0 and stats.lost + stats.partial > trouble + 5 + stats.sent * 0.02 then wide = 0 end -- maybe that's why things get lost
+                        if not last or wide == 0 or far(z, last) > wide then
+                            task.wait(0.12 + lag()) -- let the server see the new position before building
+                        end
+                        last = z.hover
+                        if i == 1 and pass == 1 then tryFar(list) end
                     end
                     while nextOne <= #z and not stop and not fatal and not shrink do
                         if missingTools() then
@@ -3329,7 +3511,9 @@ function runBuild(blocks, onStatus, mine)
                             task.wait()
                         end
                     end
-                    while unsent > 0 or hold and running > 0 do task.wait() end -- the answers can come in while flying to the next zone
+                    local ahead = list[i + 1]
+                    local quick = ahead and wide > 0 and far(z, ahead.hover) <= wide and far(ahead, z.hover) <= wide
+                    while not quick and unsent > 0 or hold and running > 0 do task.wait() end -- the answers can come in while flying to the next zone
                     for i = nextOne, #z do table.insert(todo, z[i]) end -- only when the zones just got smaller
                     hold, current = false, nil
                 end
@@ -3339,7 +3523,8 @@ function runBuild(blocks, onStatus, mine)
             if doubt and not stop and not fatal then checkReach() end
             -- late server replies can still change finished blocks, so check them all again
             if not stop and not fatal then
-                task.wait(0.5 + lag() * 4)
+                -- nothing was lost and everything was answered: then nothing can be on its way anymore
+                task.wait(stats.lost + stats.partial == 0 and pass == 1 and #failedNow == 0 and 0.15 + lag() or 0.5 + lag() * 4)
                 for _, k in blocks do
                     if k.ok then
                         local br = brickOf(k)
@@ -3395,6 +3580,7 @@ function runBuild(blocks, onStatus, mine)
                 if learned[name] > 0 then learned[name] = math.max(learned.floor[name], learned.base[name], learned[name] * 0.92) end
             end
         end
+        learned.clean = C.burst and stats.lost == 0 and stats.partial == 0 and stats.sent > 100
         if all.limited then learned.rate = all.rate < C.rate * 0.95 and all.rate or nil end
         local spent = math.max(0.1, os.clock() - began)
         report = ("%d blocks in %.1fs, %.0f actions/s, answer %.0f ms, ping %.0f ms, partial %d, failed %d, reach %s, gap %.2f, tool limits %.2f/%.2f/%.2f, all tools %s/s, together %s, pace %.2f/%.2f/%.2f, workers %d"):format(
@@ -4180,7 +4366,7 @@ refreshB.Activated:Connect(showDecals)
 -- settings are remembered between runs (when the executor can save files)
 local SETTINGS = "BluePrintSettings.json"
 -- name, blocks at once, pause, actions per second, send resizes together. Old = how the first version built, to compare
-local speeds = { { "Safe", 3, 0.1, 40, false }, { "Normal", C.workers, C.delay, C.rate, C.burst }, { "Fast", 32, 0, 400, true }, { "Old", 4, 0, math.huge, false }, { "Turbo", 64, 0, 1000, true } }
+local speeds = { { "Safe", 3, 0.1, 40, false }, { "Normal", C.workers, C.delay, C.rate, C.burst }, { "Fast", 48, 0, 600, true }, { "Old", 4, 0, math.huge, false }, { "Turbo", 64, 0, 1000, true } }
 local speed = 2
 local turkish = false
 local function save()

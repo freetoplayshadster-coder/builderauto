@@ -532,6 +532,29 @@ test("guard without the Delete tool or fast search", { noDelete = true, oldEngin
     W.press(ui.stop)
 end)
 
+for _, cap in { 8, 11, 0 } do
+    test("blocks no longer than " .. cap, { cap = cap > 0 and cap or nil }, function(W, ui)
+        local before = 0
+        for i, name in { "Wall", "Arch", "Cube" } do
+            W.hrp.CFrame = CF.new(0, 3, i * 60) W.wait(.2)
+            local shape
+            for _, s in W.api.SHAPES do if s[1] == name then shape = s end end
+            local blocks, want, failed = nil, {}, nil
+            W.go(function() blocks = W.api.voxBlocks(W.api.shapeGrid(shape, 20, C3.fromRGB(200, 50, 50)), CF.new(100 * i, 0, 40)) end)
+            local longest = 0
+            for n, b in blocks do want[n] = { size = b.size, center = b.center, color = b.color } longest = math.max(longest, b.size.X, b.size.Y, b.size.Z) end
+            local t = W.go(function() _, failed = W.api.run(blocks, function() end) end)
+            W.settle()
+            local wrong, extra = M.check(W, want)
+            extra -= before -- what was built before this one
+            for _, b in want do before += b.size.X * b.size.Y * b.size.Z end
+            ok(name .. " is right", failed + wrong + extra == 0, `{failed} {wrong} {extra}`)
+            ok(name .. " is quick", t < 12, t)
+            ok(name .. " knows the limit", i == 1 or longest <= (cap > 0 and cap or 16), longest)
+        end
+    end)
+end
+
 test("chat commands", {}, function(W, ui)
     W.wait(12)
     ok("credit", #W.said == 1 and W.said[1]:find("MuZo"), #W.said)
@@ -917,7 +940,7 @@ end)
 test("percentage in the title", {}, function(W, ui)
     local title = ui.close.Parent
     W.import(1)
-    W.fire(ui.auto) W.wait(3)
+    W.fire(ui.auto) W.wait(.8)
     ok("shows it", title.Text:find("Blue Print | %d+%%$"), title.Text)
     while W.api.state().busy do W.wait(.1) end
     ok("and the name again", title.Text:find("MuZo$"), title.Text)
